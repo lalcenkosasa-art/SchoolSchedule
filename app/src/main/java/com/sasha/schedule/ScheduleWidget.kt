@@ -7,64 +7,92 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Bundle
 import android.widget.RemoteViews
 import java.util.Calendar
+import kotlin.math.max
+import kotlin.math.sqrt
 
-class ScheduleWidget : AppWidgetProvider() {
+/** Виджет 4×2. Любой из трёх виджетов можно растягивать — раскладка подстроится. */
+open class ScheduleWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        for (id in ids) manager.updateAppWidget(id, build(context))
+        for (id in ids) update(context, manager, id)
         scheduleNext(context)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle
+    ) {
+        update(context, manager, id)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-                if (intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
-            refresh(context)
+        when (intent.action) {
+            TICK, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> refresh(context)
         }
     }
 
     companion object {
+        const val TICK = "com.sasha.schedule.TICK"
+
+        private val PROVIDERS = listOf(
+            ScheduleWidget::class.java,
+            ScheduleWidgetSmall::class.java,
+            ScheduleWidgetLarge::class.java
+        )
+
+        /** Перерисовать все виджеты (после смены настроек). */
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, ScheduleWidget::class.java))
-            for (id in ids) manager.updateAppWidget(id, build(context))
+            for (cls in PROVIDERS) {
+                val ids = manager.getAppWidgetIds(ComponentName(context, cls))
+                for (id in ids) update(context, manager, id)
+            }
             scheduleNext(context)
         }
 
-        private fun build(context: Context): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_schedule)
-            val s = Schedule.compute(context)
+        private fun update(context: Context, manager: AppWidgetManager, id: Int) {
+            val opts = manager.getAppWidgetOptions(id)
+            val land = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            var wDp = if (land) opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+            else opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            var hDp = if (land) opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            else opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+            if (wDp <= 0) wDp = 250
+            if (hDp <= 0) hDp = 110
 
-            views.setTextViewText(R.id.label, s.label)
-            val l = s.current
-            if (l == null) {
-                views.setTextViewText(R.id.subject, "Нет уроков")
-                views.setTextViewText(R.id.room, "")
-                views.setTextViewText(R.id.time, "—")
-                views.setTextViewText(R.id.day, "")
-            } else {
-                views.setTextViewText(R.id.subject, l.subject)
-                views.setTextViewText(R.id.room, if (l.room.isNotEmpty()) "каб. ${l.room}" else "")
-                views.setTextViewText(R.id.time, l.timeText())
-                views.setTextViewText(R.id.day, s.dayLabel)
+            var d = context.resources.displayMetrics.density
+            var wPx = wDp * d
+            var hPx = hDp * d
+            // у картинки в виджете есть лимит по памяти — при необходимости уменьшаем
+            val maxPx = 900_000f
+            if (wPx * hPx > maxPx) {
+                val f = sqrt(maxPx / (wPx * hPx))
+                d *= f
+                wPx *= f
+                hPx *= f
             }
 
-            val names = listOf(R.id.n1, R.id.n2, R.id.n3)
-            val times = listOf(R.id.n1t, R.id.n2t, R.id.n3t)
-            for (i in 0..2) {
-                val n = s.following.getOrNull(i)
-                views.setTextViewText(names[i], n?.subject ?: "")
-                views.setTextViewText(times[i], n?.timeText() ?: "")
-            }
+            val bmp = Bitmap.createBitmap(max(1, wPx.toInt()), max(1, hPx.toInt()), Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            GlassRenderer.render(
+                canvas, bmp.width.toFloat(), bmp.height.toFloat(), d,
+                Settings.load(context), Schedule.compute(context)
+            )
 
-            // Нажатие на виджет открывает приложение для редактирования расписания
+            val views = RemoteViews(context.packageName, R.layout.widget_image)
+            views.setImageViewBitmap(R.id.img, bmp)
             val open = PendingIntent.getActivity(
                 context, 0, Intent(context, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.root, open)
-            return views
+            manager.updateAppWidget(id, views)
         }
 
         private fun scheduleNext(context: Context) {
@@ -87,12 +115,7 @@ class ScheduleWidget : AppWidgetProvider() {
                 }
             }
 
-            val intent = Intent(context, ScheduleWidget::class.java).apply {
-                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                val ids = AppWidgetManager.getInstance(context)
-                    .getAppWidgetIds(ComponentName(context, ScheduleWidget::class.java))
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-            }
+            val intent = Intent(context, ScheduleWidget::class.java).setAction(TICK)
             val pi = PendingIntent.getBroadcast(
                 context, 1, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -102,3 +125,9 @@ class ScheduleWidget : AppWidgetProvider() {
         }
     }
 }
+
+/** Маленький виджет 2×2. */
+class ScheduleWidgetSmall : ScheduleWidget()
+
+/** Большой виджет 4×4. */
+class ScheduleWidgetLarge : ScheduleWidget()

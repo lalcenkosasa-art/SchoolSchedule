@@ -3,24 +3,13 @@ package com.sasha.schedule
 import android.content.Context
 import java.util.Calendar
 
-data class Lesson(val subject: String, val room: String, val start: Int, val end: Int) {
+data class Lesson(val subject: String, val start: Int, val end: Int) {
     fun timeText(): String = "${fmt(start)} – ${fmt(end)}"
     private fun fmt(m: Int) = "${m / 60}:${(m % 60).toString().padStart(2, '0')}"
 }
 
 object Schedule {
     private const val PREFS = "schedule"
-
-    // Начало и конец уроков в минутах от полуночи
-    val BELLS = listOf(
-        8 * 60 to 8 * 60 + 40,
-        8 * 60 + 45 to 9 * 60 + 25,
-        9 * 60 + 35 to 10 * 60 + 15,
-        10 * 60 + 25 to 11 * 60 + 5,
-        11 * 60 + 10 to 11 * 60 + 50,
-        11 * 60 + 55 to 12 * 60 + 35,
-        12 * 60 + 50 to 13 * 60 + 30,
-    )
 
     val DAY_NAMES = listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница")
 
@@ -48,9 +37,10 @@ object Schedule {
 
     /** day: 0 = понедельник ... 4 = пятница */
     fun lessonsFor(ctx: Context, day: Int): List<Lesson> {
+        val bells = Settings.bells(ctx)
         val lines = getText(ctx, day).lines().map { it.trim() }.filter { it.isNotEmpty() }
-        return lines.take(BELLS.size).mapIndexed { i, line ->
-            Lesson(line, "", BELLS[i].first, BELLS[i].second)
+        return lines.take(bells.size).mapIndexed { i, line ->
+            Lesson(line, bells[i].first, bells[i].second)
         }
     }
 
@@ -78,7 +68,7 @@ object Schedule {
                 val next = if (started) l.end else l.start
                 return State(
                     if (started) "СЕЙЧАС УРОК" else "СЛЕДУЮЩИЙ УРОК",
-                    l, "Сегодня", lessons.drop(idx + 1).take(3), next
+                    l, "Сегодня", lessons.drop(idx + 1), next
                 )
             }
         }
@@ -95,7 +85,7 @@ object Schedule {
                         d == 0 -> "В понедельник"
                         else -> DAY_NAMES[d]
                     }
-                    return State("СЛЕДУЮЩИЙ УРОК", lessons[0], label, lessons.drop(1).take(3), null)
+                    return State("СЛЕДУЮЩИЙ УРОК", lessons[0], label, lessons.drop(1), null)
                 }
             }
             offset++
