@@ -5,7 +5,7 @@
         android:allowBackup="true"
         android:icon="@android:drawable/ic_menu_agenda"
         android:label="Расписание"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
             android:name=".MainActivity"
@@ -18,7 +18,8 @@
 
         <receiver
             android:name=".ScheduleWidget"
-            android:exported="true">
+            android:exported="true"
+            android:label="Расписание 4×2">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.intent.action.TIME_SET" />
@@ -27,6 +28,30 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/schedule_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ScheduleWidgetSmall"
+            android:exported="true"
+            android:label="Расписание 2×2">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/schedule_widget_info_small" />
+        </receiver>
+
+        <receiver
+            android:name=".ScheduleWidgetLarge"
+            android:exported="true"
+            android:label="Расписание 4×4">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/schedule_widget_info_large" />
         </receiver>
     </application>
 </manifest>
