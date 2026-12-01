@@ -19,7 +19,7 @@ class ScheduleWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == Intent.ACTION_TIME_SET || intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
+                if (intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
             refresh(context)
         }
     }
