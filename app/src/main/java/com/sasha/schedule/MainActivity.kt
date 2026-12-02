@@ -1,36 +1,74 @@
 package com.sasha.schedule
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import java.util.Calendar
 
 class MainActivity : Activity() {
 
+    private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+    private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
     private lateinit var style: Style
-    private lateinit var scroll: ScrollView
-    private lateinit var bellsField: EditText
+    private lateinit var backdrop: BackdropView
+    private lateinit var host: FrameLayout
+    private lateinit var tabBar: GlassTabBar
+    private lateinit var homeBox: LinearLayout
+    private lateinit var weekBox: LinearLayout
+
+    private val pages = arrayOfNulls<ScrollView>(4)
+    private var current = 0
+    private var weekDay = 0
+    private var transition: ValueAnimator? = null
+
     private val previews = mutableListOf<View>()
     private val dayFields = mutableListOf<EditText>()
+    private var bellsField: EditText? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            if (current == 0) fillHome()
+            handler.postDelayed(this, 20_000)
+        }
+    }
 
     private val soft = Color.parseColor("#C9CFE0")
     private val palette = listOf(
         "#FFFFFF", "#FFE9A8", "#FFC95C", "#FF9966", "#FF5E62", "#F06292", "#D45EC1", "#A18CD1",
         "#6FB1FC", "#4364F7", "#38F9D7", "#43E97B", "#11998E", "#3A3F4B", "#14161B", "#000000"
+    )
+    private val months = listOf(
+        "января", "февраля", "марта", "апреля", "мая", "июня",
+        "июля", "августа", "сентября", "октября", "ноября", "декабря"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,14 +77,30 @@ class MainActivity : Activity() {
         buildUi()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (current == 0) fillHome()
+        handler.removeCallbacks(tick)
+        handler.postDelayed(tick, 20_000)
+    }
+
     override fun onPause() {
         saveTexts()
+        handler.removeCallbacks(tick)
         super.onPause()
     }
 
     // ---------- вспомогательные функции ----------
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun withAlpha(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
+
+    private fun dark(c: Int, f: Float) = Color.rgb(
+        (Color.red(c) * f).toInt(),
+        (Color.green(c) * f).toInt(),
+        (Color.blue(c) * f).toInt()
+    )
 
     private fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
         TextView(this).apply {
@@ -56,15 +110,19 @@ class MainActivity : Activity() {
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
 
-    private fun lp(top: Int = 0) = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT
-    ).apply { topMargin = dp(top) }
+    /** Текст выбранным пользователем шрифтом (для главного экрана). */
+    private fun styled(value: String, size: Float, color: Int, lines: Int = 1) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            typeface = Settings.typeface(style.font, true)
+            maxLines = lines
+        }
 
-    private fun centered(top: Int) = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.WRAP_CONTENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT
-    ).apply {
+    private fun lp(top: Int = 0) = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(top) }
+
+    private fun centered(top: Int) = LinearLayout.LayoutParams(WRAP, WRAP).apply {
         topMargin = dp(top)
         gravity = Gravity.CENTER_HORIZONTAL
     }
@@ -81,56 +139,367 @@ class MainActivity : Activity() {
         background = glass(22)
     }
 
-    private fun dark(c: Int, f: Float) = Color.rgb(
-        (Color.red(c) * f).toInt(),
-        (Color.green(c) * f).toInt(),
-        (Color.blue(c) * f).toInt()
-    )
+    private fun pageContent(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(18), dp(16), dp(120))
+    }
 
-    private fun pageBg() = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(dark(style.color1, 0.5f), dark(style.color2, 0.28f))
-    )
+    private fun scrollOf(content: View): ScrollView = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        addView(content)
+    }
 
     private fun hexOf(c: Int) = String.format("#%06X", c and 0xFFFFFF)
 
+    private fun applyBars() {
+        window.statusBarColor = dark(style.color1, 0.45f)
+        window.navigationBarColor = dark(style.color2, 0.22f)
+    }
+
     private fun changed(syncWidgets: Boolean) {
         Settings.save(this, style)
-        scroll.background = pageBg()
+        backdrop.invalidate()
+        applyBars()
         previews.forEach { it.invalidate() }
         if (syncWidgets) ScheduleWidget.refresh(this)
     }
 
     /** Сохраняет тексты уроков и звонки. Возвращает число распознанных звонков. */
     private fun saveTexts(): Int {
-        if (!::bellsField.isInitialized) return 0
+        val bf = bellsField ?: return 0
+        if (dayFields.size < 5) return 0
         for (d in 0..4) Schedule.saveText(this, d, dayFields[d].text.toString())
-        Settings.saveBellsText(this, bellsField.text.toString())
+        Settings.saveBellsText(this, bf.text.toString())
         ScheduleWidget.refresh(this)
-        return Settings.parseBells(bellsField.text.toString()).size
+        return Settings.parseBells(bf.text.toString()).size
     }
 
-    private fun rebuild(save: Boolean = true) {
-        if (save) saveTexts()
-        val y = scroll.scrollY
-        buildUi()
-        scroll.post { scroll.scrollTo(0, y) }
+    private fun minsText(m: Int): String {
+        val h = m / 60
+        val mm = m % 60
+        return when {
+            h > 0 && mm > 0 -> "$h ч $mm мин"
+            h > 0 -> "$h ч"
+            else -> "$mm мин"
+        }
     }
 
-    // ---------- интерфейс ----------
+    // ---------- каркас и переключение вкладок ----------
 
     private fun buildUi() {
-        previews.clear()
-        dayFields.clear()
+        val rootFrame = FrameLayout(this)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(28), dp(16), dp(40))
+        backdrop = BackdropView(this) { style }
+        rootFrame.addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        host = FrameLayout(this)
+        rootFrame.addView(host, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        pages[0] = buildHomePage()
+        pages[1] = buildWeekPage()
+        pages[2] = buildStylePage()
+        pages[3] = buildEditPage()
+        for (i in 0..3) {
+            val p = pages[i]!!
+            p.visibility = if (i == current) View.VISIBLE else View.GONE
+            host.addView(p, FrameLayout.LayoutParams(MATCH, MATCH))
         }
-        root.addView(label("Расписание", 30f, Color.WHITE, true))
-        root.addView(label("Внешний вид и уроки для виджета на рабочем столе", 13f, soft), lp(4))
 
-        // --- предпросмотр на «обоях» ---
+        tabBar = GlassTabBar(this, listOf("Сегодня", "Неделя", "Вид", "Уроки")) { switchTo(it) }
+        val barLp = FrameLayout.LayoutParams(MATCH, dp(66)).apply {
+            gravity = Gravity.BOTTOM
+            setMargins(dp(18), 0, dp(18), dp(16))
+        }
+        rootFrame.addView(tabBar, barLp)
+
+        // Когда открыта клавиатура, панель вкладок прячем, чтобы не закрывала поля ввода
+        rootFrame.viewTreeObserver.addOnGlobalLayoutListener {
+            val r = Rect()
+            rootFrame.getWindowVisibleDisplayFrame(r)
+            val screenH = rootFrame.rootView.height
+            val keyboard = screenH > 0 && (screenH - r.bottom) > screenH * 0.15f
+            tabBar.visibility = if (keyboard) View.GONE else View.VISIBLE
+        }
+
+        setContentView(rootFrame)
+        applyBars()
+    }
+
+    private fun blur(v: View, radius: Float) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (radius < 0.5f) {
+                v.setRenderEffect(null)
+            } else {
+                v.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
+            }
+        }
+    }
+
+    private fun resetPage(v: View) {
+        v.alpha = 1f
+        v.translationX = 0f
+        v.scaleX = 1f
+        v.scaleY = 1f
+        blur(v, 0f)
+    }
+
+    /** Переключение вкладки: старая страница уходит с размытием, новая «проявляется» из размытия. */
+    private fun switchTo(i: Int) {
+        if (i == current) return
+        transition?.end()
+        if (current == 3) saveTexts()
+
+        val from = pages[current]!!
+        val to = pages[i]!!
+        val dir = if (i > current) 1f else -1f
+        current = i
+        when (i) {
+            0 -> fillHome()
+            1 -> fillWeek()
+        }
+
+        val shift = 36f * resources.displayMetrics.density
+        to.visibility = View.VISIBLE
+        to.alpha = 0f
+
+        val a = ValueAnimator.ofFloat(0f, 1f)
+        a.duration = 440
+        a.interpolator = DecelerateInterpolator(1.3f)
+        a.addUpdateListener { va ->
+            val f = va.animatedValue as Float
+            from.alpha = (1f - f * 1.7f).coerceAtLeast(0f)
+            from.translationX = -dir * shift * f
+            from.scaleX = 1f - 0.05f * f
+            from.scaleY = 1f - 0.05f * f
+            blur(from, 24f * f)
+
+            to.alpha = ((f - 0.1f) / 0.9f).coerceIn(0f, 1f)
+            to.translationX = dir * shift * (1f - f)
+            to.scaleX = 0.95f + 0.05f * f
+            to.scaleY = 0.95f + 0.05f * f
+            blur(to, 24f * (1f - f))
+        }
+        a.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                from.visibility = View.GONE
+                resetPage(from)
+                resetPage(to)
+                transition = null
+            }
+        })
+        transition = a
+        a.start()
+    }
+
+    private fun rebuildPage(index: Int, builder: () -> ScrollView) {
+        val old = pages[index]!!
+        val y = old.scrollY
+        val pos = host.indexOfChild(old)
+        val fresh = builder()
+        fresh.visibility = old.visibility
+        host.removeViewAt(pos)
+        host.addView(fresh, pos, FrameLayout.LayoutParams(MATCH, MATCH))
+        pages[index] = fresh
+        fresh.post { fresh.scrollTo(0, y) }
+    }
+
+    // ---------- страница 1: сегодня ----------
+
+    private fun buildHomePage(): ScrollView {
+        homeBox = pageContent()
+        fillHome()
+        return scrollOf(homeBox)
+    }
+
+    private fun dateText(cal: Calendar): String =
+        "${cal.get(Calendar.DAY_OF_MONTH)} ${months[cal.get(Calendar.MONTH)]}"
+
+    private fun fillHome() {
+        val box = homeBox
+        box.removeAllViews()
+
+        val cal = Calendar.getInstance()
+        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val todayIdx = Schedule.dayIndex(cal)
+        val focus = Schedule.focusDay(this, cal)
+        val focusDay = focus.first
+        val offset = focus.second
+        val s = Schedule.compute(this, cal)
+
+        // шапка: иконка и день недели
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val logo = FrameLayout(this).apply { background = glass(15, 55) }
+        logo.addView(TabIconView(this, 0), FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+        head.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(14) })
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(label(Schedule.WEEK_NAMES[todayIdx], 32f, Color.WHITE, true))
+        titles.addView(label(dateText(cal), 15f, soft))
+        head.addView(titles)
+        box.addView(head)
+
+        // главная карточка: что сейчас или что дальше
+        val a = (maxOf(style.glassAlpha, 55) * 255 / 100)
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(withAlpha(style.color1, a), withAlpha(style.color2, a))
+            ).apply {
+                cornerRadius = dp(maxOf(style.radiusDp, 18)).toFloat()
+                setStroke(dp(1), Color.argb(120, 255, 255, 255))
+            }
+        }
+        val cur = s.current
+        hero.addView(styled(s.label, 12f, style.accentColor))
+        hero.addView(styled(cur?.subject ?: "Уроков нет", 30f, style.textColor, 2), lp(4))
+        if (cur != null) {
+            hero.addView(styled(cur.timeText(), 36f, style.textColor), lp(2))
+            val sub = if (offset == 0) {
+                if (cur.start <= nowMin) "Идёт, до конца ${minsText(cur.end - nowMin)}"
+                else "Начнётся через ${minsText(cur.start - nowMin)}"
+            } else {
+                "${s.dayLabel}, начало в ${cur.startText()}"
+            }
+            hero.addView(styled(sub, 15f, style.accentColor), lp(6))
+        }
+        box.addView(hero, lp(20))
+
+        // список уроков дня
+        val title = when (offset) {
+            0 -> "Сегодня"
+            1 -> "Завтра · ${Schedule.WEEK_NAMES[focusDay]}"
+            else -> Schedule.WEEK_NAMES[focusDay]
+        }
+        box.addView(label(title, 19f, Color.WHITE, true), lp(24))
+        val lessons = Schedule.lessonsFor(this, focusDay)
+        if (lessons.isEmpty()) {
+            box.addView(emptyNote(), lp(10))
+        } else {
+            for (i in lessons.indices) {
+                val l = lessons[i]
+                val state = when {
+                    offset != 0 -> 0
+                    l.end <= nowMin -> -1
+                    l.start <= nowMin -> 1
+                    else -> 0
+                }
+                box.addView(lessonRow(i + 1, l, state), lp(8))
+            }
+        }
+    }
+
+    private fun emptyNote(): View =
+        label("Уроков нет. Добавь их на вкладке «Уроки».", 14f, soft).apply {
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = glass(18, 30)
+        }
+
+    /** state: -1 — урок прошёл, 0 — обычный, 1 — идёт сейчас. */
+    private fun lessonRow(num: Int, l: Lesson, state: Int): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(16), dp(12))
+            background = if (state == 1) {
+                GradientDrawable().apply {
+                    setColor(Color.argb(75, 255, 255, 255))
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(2), style.accentColor)
+                }
+            } else {
+                glass(18, 34)
+            }
+            alpha = if (state == -1) 0.5f else 1f
+        }
+        val badge = TextView(this).apply {
+            text = num.toString()
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(if (state == 1) Color.parseColor("#1B1F3B") else Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (state == 1) style.accentColor else Color.argb(60, 255, 255, 255))
+            }
+        }
+        row.addView(badge, LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(12) })
+        row.addView(
+            styled(l.subject, 17f, Color.WHITE, 2),
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        row.addView(
+            label(l.timeText(), 14f, soft),
+            LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(10) }
+        )
+        return row
+    }
+
+    // ---------- страница 2: неделя ----------
+
+    private fun buildWeekPage(): ScrollView {
+        weekBox = pageContent()
+        weekDay = Schedule.focusDay(this).first
+        fillWeek()
+        return scrollOf(weekBox)
+    }
+
+    private fun fillWeek() {
+        val box = weekBox
+        box.removeAllViews()
+        box.addView(label("Неделя", 32f, Color.WHITE, true))
+        box.addView(label("Выбери день, чтобы посмотреть уроки", 14f, soft), lp(2))
+
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val shortNames = listOf("Пн", "Вт", "Ср", "Чт", "Пт")
+        for (i in 0..4) {
+            val sel = i == weekDay
+            val chip = TextView(this).apply {
+                text = shortNames[i]
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (sel) Color.WHITE else soft)
+                setPadding(0, dp(12), 0, dp(12))
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(if (sel) 95 else 30, 255, 255, 255))
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.argb(if (sel) 210 else 60, 255, 255, 255))
+                }
+                setOnClickListener {
+                    weekDay = i
+                    fillWeek()
+                }
+            }
+            chips.addView(
+                chip,
+                LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i < 4) rightMargin = dp(8) }
+            )
+        }
+        box.addView(chips, lp(18))
+
+        box.addView(label(Schedule.WEEK_NAMES[weekDay], 20f, Color.WHITE, true), lp(22))
+        val lessons = Schedule.lessonsFor(this, weekDay)
+        if (lessons.isEmpty()) {
+            box.addView(emptyNote(), lp(10))
+        } else {
+            for (i in lessons.indices) box.addView(lessonRow(i + 1, lessons[i], 0), lp(8))
+        }
+    }
+
+    // ---------- страница 3: вид ----------
+
+    private fun buildStylePage(): ScrollView {
+        previews.clear()
+        val root = pageContent()
+
+        root.addView(label("Вид", 32f, Color.WHITE, true))
+        root.addView(label("Так будет выглядеть виджет на рабочем столе", 14f, soft), lp(2))
+
+        // предпросмотр на «обоях»
         val stage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -151,16 +520,15 @@ class MainActivity : Activity() {
             stage.addView(v, centered(4))
         }
         addPreview("МАЛЕНЬКИЙ  2×2", 150, 150)
-        addPreview("СРЕДНИЙ  4×2", 320, 130)
-        addPreview("ПОЛОСКА  4×1", 320, 70)
-        addPreview("БОЛЬШОЙ  4×4", 320, 280)
-        root.addView(stage, lp(20))
+        addPreview("СРЕДНИЙ  4×2", 330, 120)
+        addPreview("ПОЛОСКА  4×1", 330, 70)
+        addPreview("БОЛЬШОЙ  4×4", 330, 280)
+        root.addView(stage, lp(18))
         root.addView(
-            label("Виджет можно растягивать на рабочем столе — раскладка подстроится сама.", 12f, soft),
+            label("Виджет можно растягивать на рабочем столе, раскладка подстроится сама.", 12f, soft),
             lp(8)
         )
 
-        // --- оформление ---
         val look = card()
         look.addView(label("Оформление", 18f, Color.WHITE, true))
 
@@ -183,15 +551,12 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     style = p.style.copy()
                     changed(true)
-                    rebuild()
+                    rebuildPage(2) { buildStylePage() }
                 }
             }
             presetRow.addView(
                 chip,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { rightMargin = dp(8) }
+                LinearLayout.LayoutParams(WRAP, WRAP).apply { rightMargin = dp(8) }
             )
         }
         look.addView(
@@ -209,7 +574,7 @@ class MainActivity : Activity() {
 
         look.addView(slider("Плотность стекла", 10, 95, style.glassAlpha, "%") { style.glassAlpha = it }, lp(14))
         look.addView(slider("Скругление углов", 8, 40, style.radiusDp, "") { style.radiusDp = it }, lp(10))
-        look.addView(slider("Размер текста", 80, 140, style.textScale, "%") { style.textScale = it }, lp(10))
+        look.addView(slider("Размер текста в виджете", 80, 180, style.textScale, "%") { style.textScale = it }, lp(10))
 
         look.addView(label("Шрифт", 13f, soft), lp(14))
         look.addView(fontChips(), lp(6))
@@ -219,20 +584,30 @@ class MainActivity : Activity() {
                 Settings.resetStyle(this)
                 style = Settings.load(this)
                 changed(true)
-                rebuild()
+                rebuildPage(2) { buildStylePage() }
             },
             lp(10)
         )
         root.addView(look, lp(18))
+        return scrollOf(root)
+    }
 
-        // --- звонки ---
+    // ---------- страница 4: уроки и звонки ----------
+
+    private fun buildEditPage(): ScrollView {
+        dayFields.clear()
+        val root = pageContent()
+
+        root.addView(label("Уроки", 32f, Color.WHITE, true))
+        root.addView(label("Расписание звонков и уроки по дням", 14f, soft), lp(2))
+
         val bellsCard = card()
         bellsCard.addView(label("Расписание звонков", 18f, Color.WHITE, true))
         bellsCard.addView(
-            label("Одна строка — один урок, в формате 8:00-8:40. Первая строка — 1-й урок.", 12f, soft),
+            label("Одна строка: один урок, формат 8:00-8:40. Первая строка: 1-й урок.", 12f, soft),
             lp(4)
         )
-        bellsField = EditText(this).apply {
+        val bf = EditText(this).apply {
             setText(Settings.bellsText(this@MainActivity))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             gravity = Gravity.TOP
@@ -242,10 +617,10 @@ class MainActivity : Activity() {
             background = glass(14, 30)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        bellsCard.addView(bellsField, lp(10))
-        root.addView(bellsCard, lp(14))
+        bellsField = bf
+        bellsCard.addView(bf, lp(10))
+        root.addView(bellsCard, lp(18))
 
-        // --- уроки по дням ---
         for (d in 0..4) {
             val box = card()
             box.addView(label(Schedule.DAY_NAMES[d], 16f, style.accentColor, true))
@@ -265,7 +640,7 @@ class MainActivity : Activity() {
         }
 
         root.addView(
-            button("Сохранить расписание и звонки", Color.argb(235, 255, 255, 255), Color.parseColor("#1B1F3B")) {
+            button("Сохранить", Color.argb(235, 255, 255, 255), Color.parseColor("#1B1F3B")) {
                 val n = saveTexts()
                 Toast.makeText(this, "Сохранено. Звонков: $n", Toast.LENGTH_SHORT).show()
             },
@@ -276,18 +651,14 @@ class MainActivity : Activity() {
                 Schedule.resetAll(this)
                 Settings.resetBells(this)
                 ScheduleWidget.refresh(this)
-                rebuild(false)
+                rebuildPage(3) { buildEditPage() }
             },
             lp(8)
         )
-
-        scroll = ScrollView(this).apply {
-            background = pageBg()
-            isFillViewport = true
-            addView(root)
-        }
-        setContentView(scroll)
+        return scrollOf(root)
     }
+
+    // ---------- элементы настроек ----------
 
     private fun button(text: String, fill: Int, textColor: Int, onClick: () -> Unit): View =
         TextView(this).apply {
@@ -393,7 +764,7 @@ class MainActivity : Activity() {
                         set(Color.parseColor(t))
                         changed(true)
                     } catch (ex: IllegalArgumentException) {
-                        // неполный или неверный код — просто ждём дальше
+                        // неполный или неверный код: просто ждём дальше
                     }
                 }
             }
@@ -404,7 +775,7 @@ class MainActivity : Activity() {
         })
         box.addView(
             hex,
-            LinearLayout.LayoutParams(dp(120), LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+            LinearLayout.LayoutParams(dp(120), WRAP).apply { topMargin = dp(6) }
         )
         return box
     }
@@ -420,7 +791,7 @@ class MainActivity : Activity() {
         }
 
         fun paintSelection() {
-            for ((tv, f) in chips) tv.background = chipBg(f.key == style.font)
+            for (pair in chips) pair.first.background = chipBg(pair.second.key == style.font)
         }
 
         for (f in Settings.FONTS) {
@@ -436,13 +807,10 @@ class MainActivity : Activity() {
                     changed(true)
                 }
             }
-            chips.add(tv to f)
+            chips.add(Pair(tv, f))
             row.addView(
                 tv,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { rightMargin = dp(8) }
+                LinearLayout.LayoutParams(WRAP, WRAP).apply { rightMargin = dp(8) }
             )
         }
         paintSelection()

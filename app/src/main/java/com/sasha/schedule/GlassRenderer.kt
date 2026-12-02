@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.text.TextPaint
 import android.text.TextUtils
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -87,36 +88,67 @@ object GlassRenderer {
             drawStrip(c, w, h, d, st, s)
             return
         }
+        if (wide && !tall) {
+            drawMedium(c, w, h, d, st, s)
+            return
+        }
 
-        val base = when {
-            wide && !tall -> min(wdp / 300f, hdp / 130f)
-            tall -> min(wdp / (if (wide) 300f else 170f), hdp / 300f)
-            else -> min(wdp / 150f, hdp / 150f)
+        val base = if (tall) {
+            min(wdp / (if (wide) 300f else 170f), hdp / 300f)
+        } else {
+            min(wdp / 150f, hdp / 150f)
         }
         val k = base.coerceIn(0.7f, 1.6f) * (st.textScale / 100f)
         val pad = 14f * d * base.coerceIn(0.8f, 1.3f)
         val mainH = 83f * d * k
 
-        when {
-            // Средний: слева «следующий урок», справа панель «Дальше»
-            wide && !tall -> {
-                val top = ((h - mainH) / 2f).coerceAtLeast(pad)
-                drawMain(c, st, s, d, k, pad, top, w * 0.5f - pad)
-                val panel = RectF(w * 0.52f, pad, w - pad, h - pad)
-                drawPanel(c, st, s, d, k, panel, false)
-            }
+        if (tall) {
             // Большой: сверху «следующий урок», ниже список всех остальных
-            tall -> {
-                val bottom = drawMain(c, st, s, d, k, pad, pad, w - 2 * pad)
-                val panel = RectF(pad, bottom + 12f * d * k, w - pad, h - pad)
-                if (panel.height() > 40f * d) drawPanel(c, st, s, d, k, panel, wdp >= 240f)
-            }
+            val bottom = drawMain(c, st, s, d, k, pad, pad, w - 2 * pad)
+            val panel = RectF(pad, bottom + 12f * d * k, w - pad, h - pad)
+            if (panel.height() > 40f * d) drawPanel(c, st, s, d, k, panel, wdp >= 240f, false)
+        } else {
             // Маленький: только «следующий урок»
-            else -> {
-                val top = ((h - mainH) / 2f).coerceAtLeast(pad)
-                drawMain(c, st, s, d, k, pad, top, w - 2 * pad)
-            }
+            val top = ((h - mainH) / 2f).coerceAtLeast(pad)
+            drawMain(c, st, s, d, k, pad, top, w - 2 * pad)
         }
+    }
+
+    /**
+     * Средний виджет 4×2. Крупный предмет и время слева, справа компактный список «Дальше».
+     * Размер шрифта подбирается так, чтобы текст занимал всю высоту и при этом влезал по ширине.
+     */
+    private fun drawMedium(c: Canvas, w: Float, h: Float, d: Float, st: Style, s: Schedule.State) {
+        val pad = 12f * d
+        val leftW = w * 0.60f - pad
+        val availH = h - 2f * pad
+        val l = s.current
+        val timeStr = l?.timeCompact() ?: "—"
+
+        val probe = paint(st, d, st.textColor, 30f * d, true)
+        val kW = leftW / max(1f, probe.measureText(timeStr))
+        val kH = availH / (73f * d)
+        val k = min(kW, kH).coerceIn(0.75f, 2.2f) * (st.textScale / 100f)
+
+        val labelP = paint(st, d, st.accentColor, 11f * d * k, true)
+        val subjP = paint(st, d, st.textColor, 22f * d * k, true)
+        val timeP = paint(st, d, st.textColor, 30f * d * k, true)
+        val blockH = labelP.textSize + subjP.textSize + timeP.textSize + 10f * d * k
+        var y = ((h - blockH) / 2f).coerceAtLeast(pad * 0.5f) + labelP.textSize
+
+        val label = if (s.dayLabel.isNotEmpty() && l != null) {
+            s.label + " · " + s.dayLabel.uppercase()
+        } else {
+            s.label
+        }
+        drawFit(c, label, pad, y, labelP, leftW)
+        y += 5f * d * k + subjP.textSize
+        drawFit(c, l?.subject ?: "Нет уроков", pad, y, subjP, leftW)
+        y += 5f * d * k + timeP.textSize
+        drawFit(c, timeStr, pad, y, timeP, leftW)
+
+        val panel = RectF(w * 0.62f, pad, w - pad, h - pad)
+        drawPanel(c, st, s, d, (k * 0.9f).coerceIn(0.8f, 1.5f), panel, true, true)
     }
 
     private fun drawStrip(c: Canvas, w: Float, h: Float, d: Float, st: Style, s: Schedule.State) {
@@ -158,10 +190,13 @@ object GlassRenderer {
         return y
     }
 
-    /** Стеклянная панель «ДАЛЬШЕ» со списком следующих уроков. */
+    /**
+     * Стеклянная панель «ДАЛЬШЕ» со списком следующих уроков.
+     * inline — название слева, время справа в одной строке; startOnly — вместо «8:45 – 9:25» только «8:45».
+     */
     private fun drawPanel(
         c: Canvas, st: Style, s: Schedule.State, d: Float, k: Float,
-        rect: RectF, inline: Boolean
+        rect: RectF, inline: Boolean, startOnly: Boolean
     ) {
         val rr = min(st.radiusDp * 0.65f, 20f) * d
 
@@ -201,8 +236,13 @@ object GlassRenderer {
             val it = items[i]
             if (inline) {
                 val base = y + 15f * d * k
-                drawFit(c, it.subject, x, base, subjP, maxW * 0.62f)
-                drawFit(c, it.timeText(), rect.right - ip, base, timeRight, maxW * 0.36f)
+                if (startOnly) {
+                    drawFit(c, it.subject, x, base, subjP, maxW * 0.70f)
+                    drawFit(c, it.startText(), rect.right - ip, base, timeRight, maxW * 0.28f)
+                } else {
+                    drawFit(c, it.subject, x, base, subjP, maxW * 0.62f)
+                    drawFit(c, it.timeText(), rect.right - ip, base, timeRight, maxW * 0.36f)
+                }
             } else {
                 drawFit(c, it.subject, x, y + 13f * d * k, subjP, maxW)
                 drawFit(c, it.timeText(), x, y + 13f * d * k + 3f * d * k + 10f * d * k, timeP, maxW)

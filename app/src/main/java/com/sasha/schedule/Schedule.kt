@@ -5,6 +5,8 @@ import java.util.Calendar
 
 data class Lesson(val subject: String, val start: Int, val end: Int) {
     fun timeText(): String = "${fmt(start)} – ${fmt(end)}"
+    fun timeCompact(): String = "${fmt(start)}–${fmt(end)}"
+    fun startText(): String = fmt(start)
     private fun fmt(m: Int) = "${m / 60}:${(m % 60).toString().padStart(2, '0')}"
 }
 
@@ -12,6 +14,9 @@ object Schedule {
     private const val PREFS = "schedule"
 
     val DAY_NAMES = listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница")
+    val WEEK_NAMES = listOf(
+        "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"
+    )
 
     // Один урок на строку
     val DEFAULT = listOf(
@@ -46,6 +51,24 @@ object Schedule {
 
     /** Calendar.DAY_OF_WEEK -> 0..6 (пн..вс) */
     fun dayIndex(cal: Calendar): Int = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+
+    /**
+     * Какой день показывать на главном экране приложения: сегодняшний, пока уроки не закончились,
+     * иначе ближайший учебный. Возвращает пару (номер дня 0..4, через сколько дней).
+     */
+    fun focusDay(ctx: Context, cal: Calendar = Calendar.getInstance()): Pair<Int, Int> {
+        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val today = dayIndex(cal)
+        if (today <= 4) {
+            val l = lessonsFor(ctx, today)
+            if (l.isNotEmpty() && l.last().end > nowMin) return Pair(today, 0)
+        }
+        for (offset in 1..7) {
+            val d = (today + offset) % 7
+            if (d <= 4 && lessonsFor(ctx, d).isNotEmpty()) return Pair(d, offset)
+        }
+        return Pair(if (today <= 4) today else 0, 0)
+    }
 
     class State(
         val label: String,
