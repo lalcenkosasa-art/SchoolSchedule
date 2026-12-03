@@ -167,6 +167,7 @@ object Schedule {
         val minutesLeft: Int = -1,                  // минут до конца урока (или до начала)
         val fraction: Float = 1f,                   // сколько урока осталось, 0..1
         val homeworkLine: String = "",              // домашка на показанный день одной строкой
+        val examLine: String = "",                  // ближайшая контрольная одной строкой
     )
 
     private fun homeworkLine(ctx: Context, date: LocalDate): String =
@@ -189,7 +190,8 @@ object Schedule {
                 lessons, idx, WEEK_NAMES[today.dayOfWeek.value - 1], started,
                 if (started) l.end - nowMin else l.start - nowMin,
                 if (started) ((l.end - nowMin).toFloat() / total).coerceIn(0f, 1f) else 1f,
-                homeworkLine(ctx, today)
+                homeworkLine(ctx, today),
+                examLine = Exams.line(ctx, today)
             )
         }
 
@@ -207,7 +209,8 @@ object Schedule {
                 return State(
                     "СЛЕДУЮЩИЙ УРОК", ls[0], label, ls.drop(1), null,
                     ls, 0, WEEK_NAMES[dow],
-                    homeworkLine = homeworkLine(ctx, d)
+                    homeworkLine = homeworkLine(ctx, d),
+                    examLine = Exams.line(ctx, today)
                 )
             }
         }
