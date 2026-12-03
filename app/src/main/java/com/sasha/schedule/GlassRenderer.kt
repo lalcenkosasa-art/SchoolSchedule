@@ -20,9 +20,9 @@ import kotlin.math.min
  */
 object GlassRenderer {
 
-    private fun withAlpha(color: Int, a: Int): Int = (color and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
+    internal fun withAlpha(color: Int, a: Int): Int = (color and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
 
-    private fun paint(
+    internal fun paint(
         st: Style, d: Float, color: Int, size: Float, bold: Boolean,
         align: Paint.Align = Paint.Align.LEFT
     ): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -34,7 +34,7 @@ object GlassRenderer {
     }
 
     /** Рисует текст, при нехватке места сначала уменьшает шрифт (до 70%), потом обрезает «…». */
-    private fun drawFit(c: Canvas, t: String, x: Float, y: Float, p: Paint, maxW: Float) {
+    internal fun drawFit(c: Canvas, t: String, x: Float, y: Float, p: Paint, maxW: Float) {
         val orig = p.textSize
         var size = orig
         val minSize = orig * 0.7f
@@ -107,7 +107,7 @@ object GlassRenderer {
             c.restore()
         }
 
-        if (st.look == 1) {
+        if (st.look >= 1) {
             if (photo == null) {
                 val a = st.glassAlpha * 255 / 100
                 val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -127,8 +127,15 @@ object GlassRenderer {
         }
     }
 
-    fun render(c: Canvas, w: Float, h: Float, d: Float, st: Style, s: Schedule.State) {
+    fun render(
+        c: Canvas, w: Float, h: Float, d: Float, st: Style, s: Schedule.State,
+        bounds: MutableMap<String, RectF>? = null
+    ) {
         drawBase(c, w, h, d, st)
+        if (st.look == 2) {
+            BlockRenderer.render(c, w, h, d, st, s, bounds)
+            return
+        }
 
         val wdp = w / d
         val hdp = h / d
