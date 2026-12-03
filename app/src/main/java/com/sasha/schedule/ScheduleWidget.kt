@@ -275,7 +275,7 @@ open class ScheduleWidget : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             // В тёмном виде кружок показывает минуты, поэтому во время урока обновляем раз в минуту
-            val perMinute = Settings.load(context).look == 1 && s.started
+            val perMinute = Settings.load(context).look >= 1 && s.started
             var at = target.timeInMillis
             if (perMinute) {
                 val nextMinute = Calendar.getInstance().apply {
