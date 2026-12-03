@@ -19,9 +19,10 @@ data class Style(
     var radiusDp: Int,   // скругление углов
     var font: String,
     var textScale: Int,  // 80..140, %
-    var look: Int = 0,           // 0 — стекло, 1 — тёмный
+    var look: Int = 0,           // 0 — стекло, 1 — тёмный, 2 — конструктор
     var useBg: Boolean = false,  // фото на фоне
     var bgDim: Int = 35,         // затемнение фото, %
+    var blocks: Map<String, BlockCfg> = emptyMap(), // блоки конструктора (look = 2)
 )
 
 data class Preset(val name: String, val style: Style)
@@ -182,6 +183,7 @@ object Settings {
             p.getInt("look", 0),
             p.getBoolean("useBg", false),
             p.getInt("bgDim", 35),
+            Blocks.load(ctx),
         )
     }
 
@@ -199,6 +201,7 @@ object Settings {
             .putBoolean("useBg", s.useBg)
             .putInt("bgDim", s.bgDim)
             .apply()
+        Blocks.save(ctx, s.blocks)
     }
 
     fun resetStyle(ctx: Context) = save(ctx, PRESETS[0].style.copy())
