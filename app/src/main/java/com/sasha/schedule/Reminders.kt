@@ -231,11 +231,16 @@ object Evening {
             val d = today.plusDays(i.toLong())
             if (Schedule.lessonsOn(ctx, d).isEmpty()) continue
             val items = Homework.forDate(ctx, d)
-            if (items.isNotEmpty()) {
+            val exams = Exams.on(ctx, d)
+            if (items.isNotEmpty() || exams.isNotEmpty()) {
                 val when_ = if (i == 1) "завтра" else Schedule.WEEK_NAMES[d.dayOfWeek.value - 1].lowercase()
+                val lines = mutableListOf<String>()
+                for (e in exams) lines.add("Контрольная: " + e.subject)
+                for (h in items) lines.add(h.first + ": " + h.second)
                 Reminders.post(
-                    ctx, 2, "Домашка на $when_",
-                    items.joinToString("\n") { it.first + ": " + it.second }
+                    ctx, 2,
+                    if (items.isEmpty()) "На " + when_ + ": контрольная" else "Домашка на " + when_,
+                    lines.joinToString("\n")
                 )
             }
             break
