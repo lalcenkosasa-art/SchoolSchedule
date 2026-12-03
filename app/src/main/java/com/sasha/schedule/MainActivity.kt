@@ -82,6 +82,8 @@ class MainActivity : Activity() {
 
     private val REQ_BG = 201
     private val REQ_FONT = 202
+    private val REQ_EXPORT = 203
+    private val REQ_IMPORT = 204
 
     private val soft = Color.parseColor("#C9CFE0")
     private val palette = listOf(
@@ -555,6 +557,7 @@ class MainActivity : Activity() {
             if (Schedule.lessonsOn(this, date).isNotEmpty()) m = m or 1
             if (day in hw) m = m or 2
             if (Schedule.hasChange(this, date)) m = m or 4
+            if (Exams.on(this, date).isNotEmpty()) m = m or 8
             marks[day] = m
         }
         return marks
@@ -701,6 +704,40 @@ class MainActivity : Activity() {
             lp(12)
         )
         box.addView(vac, lp(22))
+
+        // контрольные
+        val ex = card()
+        ex.addView(label("Контрольные", 18f, Color.WHITE, true))
+        ex.addView(
+            label("Дата и предмет: в виджете появится обратный отсчёт, накануне придёт напоминание", 12f, soft),
+            lp(4)
+        )
+        val todayDate = LocalDate.now()
+        for (e in Exams.all(this).filter { !it.date.isBefore(todayDate) }) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(
+                label(Schedule.dateLabel(e.date) + " · " + e.subject, 15f, Color.WHITE),
+                LinearLayout.LayoutParams(0, WRAP, 1f)
+            )
+            row.addView(
+                label("✕", 18f, soft, true).apply {
+                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                    setOnClickListener {
+                        Exams.remove(this@MainActivity, e)
+                        refreshAll()
+                    }
+                }
+            )
+            ex.addView(row, lp(8))
+        }
+        ex.addView(
+            button("Добавить контрольную", Color.argb(40, 255, 255, 255), Color.WHITE) { pickExam() },
+            lp(12)
+        )
+        box.addView(ex, lp(14))
         refreshFrostLater()
     }
 
@@ -736,6 +773,36 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Отмена", null)
             .show()
+    }
+
+    /** Выбор даты и предмета контрольной. */
+    private fun pickExam() {
+        val d = selDate
+        DatePickerDialog(
+            this,
+            { _, y, m, day ->
+                val date = LocalDate.of(y, m + 1, day)
+                val input = EditText(this).apply {
+                    setText(Schedule.lessonsOn(this@MainActivity, date).firstOrNull()?.subject ?: "")
+                    hint = "Предмет"
+                    setSingleLine(true)
+                    setPadding(dp(20), dp(12), dp(20), dp(12))
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Контрольная: " + Schedule.dateLabel(date))
+                    .setView(input)
+                    .setPositiveButton("Добавить") { _, _ ->
+                        val t = input.text.toString().trim()
+                        if (t.isNotEmpty()) {
+                            Exams.add(this, date, t)
+                            refreshAll()
+                        }
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+            },
+            d.year, d.monthValue - 1, d.dayOfMonth
+        ).apply { setTitle("Дата контрольной") }.show()
     }
 
     /** Два выбора даты подряд: первый и последний день каникул. */
@@ -1179,6 +1246,27 @@ class MainActivity : Activity() {
         previews.add(editor)
         stage.addView(editor, LinearLayout.LayoutParams(MATCH, WRAP))
         cc.addView(stage, lp(12))
+
+        val selLabel = label("Нажми на блок, чтобы выбрать его", 12f, soft)
+        editor.onSelect = { id ->
+            selLabel.text = if (id == null) "Нажми на блок, чтобы выбрать его"
+            else "Выбран блок: " + (Blocks.TITLES[id] ?: id) + ". Стрелками можно сдвинуть точнее."
+        }
+        cc.addView(selLabel, lp(8))
+        val arrows = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val moves = listOf(Triple("◀", -1, 0), Triple("▲", 0, -1), Triple("▼", 0, 1), Triple("▶", 1, 0))
+        for (i in moves.indices) {
+            val mv = moves[i]
+            arrows.addView(
+                button(mv.first, Color.argb(40, 255, 255, 255), Color.WHITE) {
+                    if (!editor.nudge(mv.second * 0.015f, mv.third * 0.015f)) {
+                        Toast.makeText(this, "Сначала нажми на блок в превью", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i < moves.size - 1) rightMargin = dp(6) }
+            )
+        }
+        cc.addView(arrows, lp(8))
         cc.addView(
             label(
                 if (style.look == 2) "Зажми блок и перетащи. Выключенные блоки не показываются."
@@ -1410,6 +1498,31 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "Не получилось открыть это фото", Toast.LENGTH_LONG).show()
                 }
             }
+            REQ_EXPORT -> {
+                try {
+                    contentResolver.openOutputStream(uri)?.use {
+                        it.write(Backup.dump(this).toByteArray(Charsets.UTF_8))
+                    }
+                    Toast.makeText(this, "Копия сохранена", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Не получилось сохранить файл", Toast.LENGTH_LONG).show()
+                }
+            }
+            REQ_IMPORT -> {
+                val text = try {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                } catch (e: Exception) {
+                    null
+                }
+                if (text != null && Backup.restore(this, text)) {
+                    Reminders.scheduleAll(this)
+                    ScheduleWidget.refresh(this)
+                    Toast.makeText(this, "Копия загружена", Toast.LENGTH_LONG).show()
+                    recreate()
+                } else {
+                    Toast.makeText(this, "Это не файл копии из этого приложения", Toast.LENGTH_LONG).show()
+                }
+            }
             REQ_FONT -> {
                 if (Settings.saveFont(this, uri)) {
                     style.font = "custom"
@@ -1485,7 +1598,41 @@ class MainActivity : Activity() {
             },
             lp(8)
         )
+
+        val bk = card()
+        bk.addView(label("Резервная копия", 18f, Color.WHITE, true))
+        bk.addView(
+            label(
+                "Расписание, звонки, домашка, календарь, напоминания, контрольные и оформление одним файлом. " +
+                    "Фото на фоне и свой шрифт в копию не входят.",
+                12f, soft
+            ),
+            lp(4)
+        )
+        bk.addView(
+            button("Сохранить копию в файл", Color.argb(40, 255, 255, 255), Color.WHITE) { exportBackup() },
+            lp(12)
+        )
+        bk.addView(
+            button("Загрузить копию из файла", Color.argb(40, 255, 255, 255), Color.WHITE) {
+                pickFile(REQ_IMPORT, "*/*")
+            },
+            lp(8)
+        )
+        root.addView(bk, lp(22))
         return scrollOf(root)
+    }
+
+    private fun exportBackup() {
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = "application/json"
+        i.putExtra(Intent.EXTRA_TITLE, "raspisanie-backup.json")
+        try {
+            startActivityForResult(i, REQ_EXPORT)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Не удалось открыть выбор места для файла", Toast.LENGTH_SHORT).show()
+        }
     }
 
     // ---------- элементы настроек ----------
