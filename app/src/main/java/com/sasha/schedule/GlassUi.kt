@@ -95,10 +95,12 @@ class TabIconView(context: Context, private val kind: Int) : View(context) {
                 c.drawCircle(s * 0.5f, s * 0.64f, s * 0.07f, p)
             }
             1 -> {
-                for (i in 0..2) {
-                    val x = s * (0.2f + i * 0.24f)
-                    val r = RectF(x, s * 0.2f, x + s * 0.16f, s * 0.8f)
-                    c.drawRoundRect(r, s * 0.06f, s * 0.06f, p)
+                // сетка месяца
+                p.style = Paint.Style.FILL
+                for (row in 0..2) {
+                    for (col in 0..2) {
+                        c.drawCircle(s * (0.24f + col * 0.26f), s * (0.24f + row * 0.26f), s * 0.07f, p)
+                    }
                 }
             }
             2 -> {
@@ -211,7 +213,7 @@ class GlassTabBar(
 
     private fun kindOf(title: String): Int = when (title) {
         "Сегодня" -> 0
-        "Неделя" -> 1
+        "Неделя", "Месяц" -> 1
         "Вид" -> 2
         "Перемены" -> 4
         else -> 3
