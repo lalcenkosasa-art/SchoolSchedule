@@ -1081,7 +1081,7 @@ class MainActivity : Activity() {
                     setStroke(dp(1), Color.argb(120, 255, 255, 255))
                 }
                 setOnClickListener {
-                    style = p.style.copy(font = style.font, useBg = style.useBg, bgDim = style.bgDim)
+                    style = p.style.copy(font = style.font, useBg = style.useBg, bgDim = style.bgDim, textScale = style.textScale)
                     changed(true)
                     rebuildPage(3) { buildStylePage() }
                 }
