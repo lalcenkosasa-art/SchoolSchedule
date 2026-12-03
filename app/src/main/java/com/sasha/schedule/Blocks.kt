@@ -7,7 +7,7 @@ class BlockCfg(var on: Boolean, var x: Float, var y: Float, var size: Int = 1, v
 
 /** Набор блоков виджета-конструктора и готовые макеты. */
 object Blocks {
-    val IDS = listOf("day", "num", "subject", "time", "ring", "next", "list", "hw")
+    val IDS = listOf("day", "num", "subject", "time", "ring", "next", "list", "hw", "exam")
 
     val TITLES = mapOf(
         "day" to "День недели",
@@ -17,7 +17,8 @@ object Blocks {
         "ring" to "Кружок с минутами",
         "next" to "Что дальше",
         "list" to "Список уроков дня",
-        "hw" to "Домашка"
+        "hw" to "Домашка",
+        "exam" to "Ближайшая контрольная"
     )
 
     val LAYOUTS = listOf("Минимал", "Кружок", "Список", "Полный")
