@@ -149,7 +149,9 @@ object GlassRenderer {
         } else {
             min(wdp / 150f, hdp / 150f)
         }
-        val k = base.coerceIn(0.7f, 1.6f) * (st.textScale / 100f)
+        var k = base.coerceIn(0.7f, 1.6f) * (st.textScale / 100f)
+        // маленький виджет: текст не должен вылезать за высоту
+        if (!tall) k = min(k, (h - 2f * 10f * d) / (83f * d))
         val pad = 14f * d * base.coerceIn(0.8f, 1.3f)
         val mainH = 83f * d * k
 
@@ -179,7 +181,8 @@ object GlassRenderer {
         val probe = paint(st, d, st.textColor, 30f * d, true)
         val kW = leftW / max(1f, probe.measureText(timeStr))
         val kH = availH / (73f * d)
-        val k = min(kW, kH).coerceIn(0.75f, 2.2f) * (st.textScale / 100f)
+        var k = min(kW, kH).coerceIn(0.75f, 2.2f) * (st.textScale / 100f)
+        k = min(k, (h - pad) / (73f * d)).coerceAtLeast(0.6f)
 
         val labelP = paint(st, d, st.accentColor, 11f * d * k, true)
         val subjP = paint(st, d, st.textColor, 22f * d * k, true)
@@ -208,7 +211,8 @@ object GlassRenderer {
      */
     private fun drawDarkWide(c: Canvas, w: Float, h: Float, d: Float, st: Style, s: Schedule.State) {
         val pad = 14f * d
-        val k = min(w / d / 330f, h / d / 120f).coerceIn(0.75f, 1.8f) * (st.textScale / 100f)
+        val k0 = min(w / d / 330f, h / d / 120f)
+        val k = (k0.coerceIn(0.75f, 1.8f) * (st.textScale / 100f)).coerceAtMost(k0 * 1.1f).coerceAtLeast(0.6f)
         val leftW = w * 0.58f - pad
         val l = s.current
         val soft = withAlpha(st.textColor, 150)
@@ -305,7 +309,7 @@ object GlassRenderer {
     }
 
     private fun drawStrip(c: Canvas, w: Float, h: Float, d: Float, st: Style, s: Schedule.State) {
-        val ts = st.textScale / 100f
+        val ts = (st.textScale / 100f).coerceAtMost(1.1f)
         val hdp = h / d
         val pad = 14f * d
         val l = s.current
