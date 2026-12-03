@@ -166,7 +166,11 @@ object Schedule {
         val started: Boolean = false,               // урок уже идёт
         val minutesLeft: Int = -1,                  // минут до конца урока (или до начала)
         val fraction: Float = 1f,                   // сколько урока осталось, 0..1
+        val homeworkLine: String = "",              // домашка на показанный день одной строкой
     )
+
+    private fun homeworkLine(ctx: Context, date: LocalDate): String =
+        Homework.forDate(ctx, date).joinToString("  ·  ") { it.first + ": " + it.second }
 
     fun compute(ctx: Context, cal: Calendar = Calendar.getInstance()): State {
         val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
@@ -184,7 +188,8 @@ object Schedule {
                 l, "Сегодня", lessons.drop(idx + 1), next,
                 lessons, idx, WEEK_NAMES[today.dayOfWeek.value - 1], started,
                 if (started) l.end - nowMin else l.start - nowMin,
-                if (started) ((l.end - nowMin).toFloat() / total).coerceIn(0f, 1f) else 1f
+                if (started) ((l.end - nowMin).toFloat() / total).coerceIn(0f, 1f) else 1f,
+                homeworkLine(ctx, today)
             )
         }
 
@@ -201,7 +206,8 @@ object Schedule {
                 }
                 return State(
                     "СЛЕДУЮЩИЙ УРОК", ls[0], label, ls.drop(1), null,
-                    ls, 0, WEEK_NAMES[dow]
+                    ls, 0, WEEK_NAMES[dow],
+                    homeworkLine = homeworkLine(ctx, d)
                 )
             }
         }
