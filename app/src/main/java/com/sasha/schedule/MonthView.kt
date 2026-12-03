@@ -94,6 +94,10 @@ class MonthView(
                 p.color = Color.argb(230, 255, 255, 255)
                 c.drawCircle(cx + 14f * d, cy - 13f * d, 2.4f * d, p)
             }
+            if ((m and 8) != 0) {
+                p.color = Color.argb(240, 255, 107, 107)
+                c.drawCircle(cx - 14f * d, cy - 13f * d, 3f * d, p)
+            }
         }
     }
 
