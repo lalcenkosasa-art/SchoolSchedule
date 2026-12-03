@@ -3,7 +3,13 @@ package com.sasha.schedule
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RenderEffect
@@ -28,8 +34,10 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
 import java.util.Calendar
 
 class MainActivity : Activity() {
@@ -44,10 +52,15 @@ class MainActivity : Activity() {
     private lateinit var homeBox: LinearLayout
     private lateinit var weekBox: LinearLayout
 
-    private val pages = arrayOfNulls<ScrollView>(4)
+    private val pages = arrayOfNulls<ScrollView>(5)
     private var current = 0
     private var weekDay = 0
     private var transition: ValueAnimator? = null
+
+    private var remAfter = 1
+    private var remDays = Reminders.ALL_DAYS
+    private var remDraft = ""
+    private lateinit var remBox: LinearLayout
 
     private val previews = mutableListOf<View>()
     private val dayFields = mutableListOf<EditText>()
@@ -80,6 +93,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (current == 0) fillHome()
+        if (current == 2) fillReminders()
+        Reminders.scheduleAll(this)
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, 20_000)
     }
@@ -146,7 +161,16 @@ class MainActivity : Activity() {
 
     private fun scrollOf(content: View): ScrollView = ScrollView(this).apply {
         isVerticalScrollBarEnabled = false
+        setOnScrollChangeListener { _, _, _, _, _ -> refreshFrostNow() }
         addView(content)
+    }
+
+    private fun refreshFrostNow() {
+        if (::tabBar.isInitialized) tabBar.refreshFrost()
+    }
+
+    private fun refreshFrostLater() {
+        if (::tabBar.isInitialized) host.post { tabBar.refreshFrost() }
     }
 
     private fun hexOf(c: Int) = String.format("#%06X", c and 0xFFFFFF)
@@ -160,6 +184,7 @@ class MainActivity : Activity() {
         Settings.save(this, style)
         backdrop.invalidate()
         applyBars()
+        refreshFrostLater()
         previews.forEach { it.invalidate() }
         if (syncWidgets) ScheduleWidget.refresh(this)
     }
@@ -171,6 +196,7 @@ class MainActivity : Activity() {
         for (d in 0..4) Schedule.saveText(this, d, dayFields[d].text.toString())
         Settings.saveBellsText(this, bf.text.toString())
         ScheduleWidget.refresh(this)
+        Reminders.scheduleAll(this)
         return Settings.parseBells(bf.text.toString()).size
     }
 
@@ -197,15 +223,21 @@ class MainActivity : Activity() {
 
         pages[0] = buildHomePage()
         pages[1] = buildWeekPage()
-        pages[2] = buildStylePage()
-        pages[3] = buildEditPage()
-        for (i in 0..3) {
+        pages[2] = buildRemindersPage()
+        pages[3] = buildStylePage()
+        pages[4] = buildEditPage()
+        for (i in 0..4) {
             val p = pages[i]!!
             p.visibility = if (i == current) View.VISIBLE else View.GONE
             host.addView(p, FrameLayout.LayoutParams(MATCH, MATCH))
         }
 
-        tabBar = GlassTabBar(this, listOf("Сегодня", "Неделя", "Вид", "Уроки")) { switchTo(it) }
+        tabBar = GlassTabBar(
+            this,
+            listOf("Сегодня", "Неделя", "Перемены", "Вид", "Уроки"),
+            listOf(backdrop, host),
+            { dark(style.color2, 0.45f) }
+        ) { switchTo(it) }
         val barLp = FrameLayout.LayoutParams(MATCH, dp(66)).apply {
             gravity = Gravity.BOTTOM
             setMargins(dp(18), 0, dp(18), dp(16))
@@ -247,7 +279,7 @@ class MainActivity : Activity() {
     private fun switchTo(i: Int) {
         if (i == current) return
         transition?.end()
-        if (current == 3) saveTexts()
+        if (current == 4) saveTexts()
 
         val from = pages[current]!!
         val to = pages[i]!!
@@ -256,6 +288,7 @@ class MainActivity : Activity() {
         when (i) {
             0 -> fillHome()
             1 -> fillWeek()
+            2 -> fillReminders()
         }
 
         val shift = 36f * resources.displayMetrics.density
@@ -278,6 +311,7 @@ class MainActivity : Activity() {
             to.scaleX = 0.95f + 0.05f * f
             to.scaleY = 0.95f + 0.05f * f
             blur(to, 24f * (1f - f))
+            refreshFrostNow()
         }
         a.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
@@ -285,6 +319,7 @@ class MainActivity : Activity() {
                 resetPage(from)
                 resetPage(to)
                 transition = null
+                refreshFrostNow()
             }
         })
         transition = a
@@ -301,6 +336,7 @@ class MainActivity : Activity() {
         host.addView(fresh, pos, FrameLayout.LayoutParams(MATCH, MATCH))
         pages[index] = fresh
         fresh.post { fresh.scrollTo(0, y) }
+        refreshFrostLater()
     }
 
     // ---------- страница 1: сегодня ----------
@@ -390,6 +426,7 @@ class MainActivity : Activity() {
                 box.addView(lessonRow(i + 1, l, state), lp(8))
             }
         }
+        refreshFrostLater()
     }
 
     private fun emptyNote(): View =
@@ -488,9 +525,234 @@ class MainActivity : Activity() {
         } else {
             for (i in lessons.indices) box.addView(lessonRow(i + 1, lessons[i], 0), lp(8))
         }
+        refreshFrostLater()
     }
 
-    // ---------- страница 3: вид ----------
+    // ---------- страница 3: перемены (напоминания) ----------
+
+    private fun buildRemindersPage(): ScrollView {
+        remBox = pageContent()
+        fillReminders()
+        return scrollOf(remBox)
+    }
+
+    private fun chipBg(selected: Boolean) = GradientDrawable().apply {
+        setColor(Color.argb(if (selected) 110 else 30, 255, 255, 255))
+        cornerRadius = dp(16).toFloat()
+        setStroke(dp(1), Color.argb(if (selected) 210 else 60, 255, 255, 255))
+    }
+
+    private fun needsExactAlarm(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return !am.canScheduleExactAlarms()
+    }
+
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+        }
+    }
+
+    private fun openExactAlarmSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val i = Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                i.data = Uri.parse("package:$packageName")
+                startActivity(i)
+            } catch (e: Exception) {
+                Toast.makeText(this, "Открой настройки телефона и разреши будильники и напоминания", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun fillReminders() {
+        val box = remBox
+        box.removeAllViews()
+
+        box.addView(label("Перемены", 32f, Color.WHITE, true))
+        box.addView(label("Напомню сообщением, когда закончится выбранный урок", 14f, soft), lp(2))
+
+        if (needsExactAlarm()) {
+            val warn = card()
+            warn.addView(label("Нужно разрешение", 16f, style.accentColor, true))
+            warn.addView(
+                label("Чтобы сообщение приходило точно в срок, разреши «Будильники и напоминания».", 13f, soft),
+                lp(4)
+            )
+            warn.addView(
+                button("Разрешить", Color.argb(235, 255, 255, 255), Color.parseColor("#1B1F3B")) {
+                    openExactAlarmSettings()
+                },
+                lp(10)
+            )
+            box.addView(warn, lp(16))
+        }
+
+        val bells = Settings.bells(this)
+        val count = if (bells.isEmpty()) 1 else bells.size
+        if (remAfter > count) remAfter = count
+
+        val form = card()
+        form.addView(label("Новое напоминание", 18f, Color.WHITE, true))
+
+        form.addView(label("Перемена после урока", 13f, soft), lp(12))
+        val lessonRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (n in 1..count) {
+            val sel = n == remAfter
+            val chip = TextView(this).apply {
+                text = n.toString()
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (sel) Color.WHITE else soft)
+                background = chipBg(sel)
+                setOnClickListener {
+                    remAfter = n
+                    fillReminders()
+                }
+            }
+            lessonRow.addView(
+                chip,
+                LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(8) }
+            )
+        }
+        form.addView(
+            HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(lessonRow)
+            },
+            lp(6)
+        )
+        if (bells.isNotEmpty()) {
+            val m = bells[remAfter - 1].second
+            form.addView(label("Сообщение придёт в ${Reminders.fmt(m)}", 12f, soft), lp(6))
+        }
+
+        form.addView(label("Дни", 13f, soft), lp(12))
+        val dayRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val shortNames = listOf("Пн", "Вт", "Ср", "Чт", "Пт")
+        for (i in 0..4) {
+            val on = (remDays and (1 shl i)) != 0
+            val chip = TextView(this).apply {
+                text = shortNames[i]
+                textSize = 15f
+                gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (on) Color.WHITE else soft)
+                setPadding(0, dp(10), 0, dp(10))
+                background = chipBg(on)
+                setOnClickListener {
+                    val next = remDays xor (1 shl i)
+                    if (next != 0) {
+                        remDays = next
+                        fillReminders()
+                    }
+                }
+            }
+            dayRow.addView(
+                chip,
+                LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i < 4) rightMargin = dp(8) }
+            )
+        }
+        form.addView(dayRow, lp(6))
+
+        form.addView(label("Текст сообщения", 13f, soft), lp(12))
+        val input = EditText(this).apply {
+            setText(remDraft)
+            hint = "Например: Купить булочку"
+            setHintTextColor(Color.argb(120, 255, 255, 255))
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setSingleLine(true)
+            background = glass(14, 30)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            doAfterTextChanged { remDraft = it?.toString().orEmpty() }
+        }
+        form.addView(input, lp(6))
+
+        form.addView(
+            button("Добавить", Color.argb(235, 255, 255, 255), Color.parseColor("#1B1F3B")) {
+                val all = Reminders.load(this)
+                val text = remDraft.trim().ifEmpty { "Перемена" }
+                val r = Reminder(Reminders.newId(all), remDays, remAfter, text, true)
+                Reminders.save(this, all + r)
+                Reminders.schedule(this, r)
+                remDraft = ""
+                askNotificationPermission()
+                fillReminders()
+            },
+            lp(14)
+        )
+        box.addView(form, lp(16))
+
+        val list = Reminders.load(this)
+        box.addView(label("Мои напоминания", 19f, Color.WHITE, true), lp(24))
+        if (list.isEmpty()) {
+            val hintView = label("Пока пусто. Добавь первое выше.", 14f, soft)
+            hintView.setPadding(dp(16), dp(14), dp(16), dp(14))
+            hintView.background = glass(18, 30)
+            box.addView(hintView, lp(10))
+        } else {
+            for (r in list) box.addView(reminderRow(r), lp(8))
+        }
+
+        box.addView(
+            button("Проверить уведомление", Color.TRANSPARENT, soft) {
+                askNotificationPermission()
+                Reminders.notifyTest(this)
+            },
+            lp(14)
+        )
+        refreshFrostLater()
+    }
+
+    private fun reminderRow(r: Reminder): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(10), dp(12))
+            background = glass(18, 34)
+        }
+        val bells = Settings.bells(this)
+        val idx = r.afterLesson - 1
+        val whenText = if (idx in bells.indices) Reminders.fmt(bells[idx].second) else "—"
+
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(label(r.text, 16f, Color.WHITE, true))
+        texts.addView(
+            label("После ${r.afterLesson}-го урока · $whenText · ${Reminders.daysText(r.days)}", 12f, soft),
+            lp(2)
+        )
+        row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
+
+        val sw = Switch(this).apply {
+            isChecked = r.enabled
+            setOnCheckedChangeListener { _, on ->
+                val all = Reminders.load(this@MainActivity)
+                val updated = all.map { if (it.id == r.id) it.copy(enabled = on) else it }
+                Reminders.save(this@MainActivity, updated)
+                updated.firstOrNull { it.id == r.id }?.let { Reminders.schedule(this@MainActivity, it) }
+                if (on) askNotificationPermission()
+            }
+        }
+        row.addView(sw, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(8) })
+
+        val del = label("✕", 18f, soft, true).apply {
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener {
+                Reminders.cancel(this@MainActivity, r.id)
+                Reminders.save(this@MainActivity, Reminders.load(this@MainActivity).filter { it.id != r.id })
+                fillReminders()
+            }
+        }
+        row.addView(del)
+        return row
+    }
+
+    // ---------- страница 4: вид ----------
 
     private fun buildStylePage(): ScrollView {
         previews.clear()
@@ -551,7 +813,7 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     style = p.style.copy()
                     changed(true)
-                    rebuildPage(2) { buildStylePage() }
+                    rebuildPage(3) { buildStylePage() }
                 }
             }
             presetRow.addView(
@@ -584,7 +846,7 @@ class MainActivity : Activity() {
                 Settings.resetStyle(this)
                 style = Settings.load(this)
                 changed(true)
-                rebuildPage(2) { buildStylePage() }
+                rebuildPage(3) { buildStylePage() }
             },
             lp(10)
         )
@@ -592,7 +854,7 @@ class MainActivity : Activity() {
         return scrollOf(root)
     }
 
-    // ---------- страница 4: уроки и звонки ----------
+    // ---------- страница 5: уроки и звонки ----------
 
     private fun buildEditPage(): ScrollView {
         dayFields.clear()
@@ -651,7 +913,7 @@ class MainActivity : Activity() {
                 Schedule.resetAll(this)
                 Settings.resetBells(this)
                 ScheduleWidget.refresh(this)
-                rebuildPage(3) { buildEditPage() }
+                rebuildPage(4) { buildEditPage() }
             },
             lp(8)
         )

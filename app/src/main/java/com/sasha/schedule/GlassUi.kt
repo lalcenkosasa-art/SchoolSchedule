@@ -6,15 +6,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Outline
 import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -55,7 +58,7 @@ class BackdropView(context: Context, private val styleOf: () -> Style) : View(co
     }
 }
 
-/** Иконки вкладок, нарисованные кодом: 0 — сегодня, 1 — неделя, 2 — вид, 3 — уроки. */
+/** Иконки вкладок, нарисованные кодом: 0 — сегодня, 1 — неделя, 2 — вид, 3 — уроки, 4 — колокольчик. */
 class TabIconView(context: Context, private val kind: Int) : View(context) {
 
     var tint: Int = Color.WHITE
@@ -98,6 +101,20 @@ class TabIconView(context: Context, private val kind: Int) : View(context) {
                 p.style = Paint.Style.FILL
                 c.drawCircle(s * 0.62f, s * 0.32f, s * 0.11f, p)
                 c.drawCircle(s * 0.36f, s * 0.68f, s * 0.11f, p)
+            }
+            4 -> {
+                // колокольчик
+                val path = android.graphics.Path()
+                path.moveTo(s * 0.24f, s * 0.70f)
+                path.lineTo(s * 0.76f, s * 0.70f)
+                path.cubicTo(s * 0.66f, s * 0.62f, s * 0.68f, s * 0.46f, s * 0.66f, s * 0.40f)
+                path.cubicTo(s * 0.62f, s * 0.22f, s * 0.38f, s * 0.22f, s * 0.34f, s * 0.40f)
+                path.cubicTo(s * 0.32f, s * 0.46f, s * 0.34f, s * 0.62f, s * 0.24f, s * 0.70f)
+                path.close()
+                c.drawPath(path, p)
+                p.style = Paint.Style.FILL
+                c.drawCircle(s * 0.5f, s * 0.81f, s * 0.06f, p)
+                c.drawCircle(s * 0.5f, s * 0.19f, s * 0.04f, p)
             }
             else -> {
                 for (i in 0..2) {
@@ -171,6 +188,8 @@ class LensView(context: Context) : View(context) {
 class GlassTabBar(
     context: Context,
     private val titles: List<String>,
+    blurSources: List<View>,
+    tintOf: () -> Int,
     private val onSelect: (Int) -> Unit
 ) : FrameLayout(context) {
 
@@ -184,20 +203,50 @@ class GlassTabBar(
     private val labels = mutableListOf<TextView>()
     private val items = mutableListOf<View>()
 
+    private fun kindOf(title: String): Int = when (title) {
+        "Сегодня" -> 0
+        "Неделя" -> 1
+        "Вид" -> 2
+        "Перемены" -> 4
+        else -> 3
+    }
+
     private var selectedIndex = 0
 
     private var lensL = 0f
     private var lensR = 0f
     private var anim: ValueAnimator? = null
+    private var frost: FrostView? = null
+    private var skin: GlassSkinView? = null
 
     init {
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(85, 255, 255, 255), Color.argb(34, 255, 255, 255))
-        ).apply {
-            cornerRadius = 34f * d
-            setStroke((1.2f * d).toInt().coerceAtLeast(1), Color.argb(130, 255, 255, 255))
+        // Всё, что внутри панели, обрезается по скруглённой капсуле
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, 34f * d)
+            }
         }
+        clipToOutline = true
+
+        // Матовое стекло: размытая копия того, что находится под панелью (Android 12+), сверху тонировка
+        val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurSources.isNotEmpty()
+        if (canBlur) {
+            val bleed = (40f * d).toInt()
+            val fv = FrostView(context, blurSources)
+            addView(
+                fv,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                ).apply { setMargins(-bleed, -bleed, -bleed, -bleed) }
+            )
+            frost = fv
+        }
+        val sk = GlassSkinView(context, tintOf, canBlur)
+        addView(
+            sk,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        skin = sk
 
         addView(
             lens,
@@ -211,7 +260,7 @@ class GlassTabBar(
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
             }
-            val ic = TabIconView(context, i)
+            val ic = TabIconView(context, kindOf(titles[i]))
             val tv = TextView(context).apply {
                 text = titles[i]
                 textSize = 11f
@@ -237,6 +286,12 @@ class GlassTabBar(
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         updateItems(false)
+    }
+
+    /** Перерисовать размытие и тонировку (после прокрутки, смены темы и т.п.). */
+    fun refreshFrost() {
+        frost?.invalidate()
+        skin?.invalidate()
     }
 
     private fun tabWidth(): Float = (width - 2f * inset) / n
@@ -329,5 +384,70 @@ class GlassTabBar(
             }
         }
         return true
+    }
+}
+
+/**
+ * Размытая копия фона и страниц под панелью вкладок. Рисуем те же вью, но со сдвигом, чтобы совпадало место,
+ * и размываем весь результат. Работает на Android 12 и новее.
+ */
+class FrostView(context: Context, private val sources: List<View>) : View(context) {
+
+    init {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setRenderEffect(RenderEffect.createBlurEffect(26f, 26f, Shader.TileMode.CLAMP))
+        }
+    }
+
+    override fun onDraw(c: Canvas) {
+        val bar = parent as? View ?: return
+        c.save()
+        c.translate(-(bar.left + left).toFloat(), -(bar.top + top).toFloat())
+        for (s in sources) {
+            if (s.visibility == View.VISIBLE) s.draw(c)
+        }
+        c.restore()
+    }
+}
+
+/** Тонировка, блик и светлая кромка поверх размытия: получается матовое стекло. */
+class GlassSkinView(
+    context: Context,
+    private val tintOf: () -> Int,
+    private val blurred: Boolean
+) : View(context) {
+
+    private val d = resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * resources.displayMetrics.density
+    }
+    private val rect = RectF()
+
+    override fun onDraw(c: Canvas) {
+        val t = tintOf() and 0x00FFFFFF
+        val a1 = if (blurred) 150 else 228
+        val a2 = if (blurred) 115 else 210
+        val r = 34f * d
+        rect.set(0.6f * d, 0.6f * d, width - 0.6f * d, height - 0.6f * d)
+
+        fill.shader = LinearGradient(
+            0f, 0f, 0f, height.toFloat(), t or (a1 shl 24), t or (a2 shl 24), Shader.TileMode.CLAMP
+        )
+        c.drawRoundRect(rect, r, r, fill)
+
+        shine.shader = LinearGradient(
+            0f, 0f, 0f, height * 0.5f,
+            Color.argb(70, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP
+        )
+        c.drawRoundRect(rect, r, r, shine)
+
+        edge.shader = LinearGradient(
+            0f, 0f, width.toFloat(), height.toFloat(),
+            Color.argb(170, 255, 255, 255), Color.argb(60, 255, 255, 255), Shader.TileMode.CLAMP
+        )
+        c.drawRoundRect(rect, r, r, edge)
     }
 }
