@@ -1061,6 +1061,8 @@ class MainActivity : Activity() {
             lp(8)
         )
 
+        root.addView(buildConstructorCard(), lp(18))
+
         val look = card()
         look.addView(label("Оформление", 18f, Color.WHITE, true))
 
@@ -1081,7 +1083,10 @@ class MainActivity : Activity() {
                     setStroke(dp(1), Color.argb(120, 255, 255, 255))
                 }
                 setOnClickListener {
-                    style = p.style.copy(font = style.font, useBg = style.useBg, bgDim = style.bgDim, textScale = style.textScale)
+                    style = p.style.copy(
+                        font = style.font, useBg = style.useBg, bgDim = style.bgDim, textScale = style.textScale,
+                        look = if (style.look == 2) 2 else p.style.look, blocks = style.blocks
+                    )
                     changed(true)
                     rebuildPage(3) { buildStylePage() }
                 }
@@ -1125,6 +1130,186 @@ class MainActivity : Activity() {
         return scrollOf(root)
     }
 
+    /** Конструктор виджета: макеты, перетаскивание блоков, включение, размер и цвет каждого блока. */
+    private fun buildConstructorCard(): View {
+        val cc = card()
+        cc.addView(label("Конструктор виджета", 18f, Color.WHITE, true))
+        cc.addView(
+            label("Выбери макет, потом двигай блоки пальцем на превью и включай только нужное", 12f, soft),
+            lp(4)
+        )
+
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val current = Blocks.currentLayout(this)
+        for (i in Blocks.LAYOUTS.indices) {
+            val name = Blocks.LAYOUTS[i]
+            val sel = style.look == 2 && current == name
+            val chip = TextView(this).apply {
+                text = name
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (sel) Color.WHITE else soft)
+                setPadding(0, dp(10), 0, dp(10))
+                background = chipBg(sel)
+                setOnClickListener {
+                    Blocks.setLayout(this@MainActivity, name)
+                    style.look = 2
+                    style.blocks = Blocks.load(this@MainActivity)
+                    changed(true)
+                    rebuildPage(3) { buildStylePage() }
+                }
+            }
+            row.addView(
+                chip,
+                LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i < Blocks.LAYOUTS.size - 1) rightMargin = dp(6) }
+            )
+        }
+        cc.addView(row, lp(10))
+
+        val stage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#355C7D"), Color.parseColor("#6C5B7B"), Color.parseColor("#C06C84"))
+            ).apply { cornerRadius = dp(22).toFloat() }
+        }
+        val editor = BlockEditor(this, { style }) { sync -> changed(sync) }
+        previews.add(editor)
+        stage.addView(editor, LinearLayout.LayoutParams(MATCH, WRAP))
+        cc.addView(stage, lp(12))
+        cc.addView(
+            label(
+                if (style.look == 2) "Зажми блок и перетащи. Выключенные блоки не показываются."
+                else "Выбери макет выше, чтобы включить конструктор.",
+                12f, soft
+            ),
+            lp(6)
+        )
+
+        for (id in Blocks.IDS) cc.addView(blockControl(id), lp(10))
+        return cc
+    }
+
+    private fun blockControl(id: String): View {
+        val b = style.blocks[id] ?: return View(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glass(14, 26)
+            setPadding(dp(12), dp(8), dp(12), dp(10))
+        }
+        val more = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (b.on) View.VISIBLE else View.GONE
+        }
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(
+            label(Blocks.TITLES[id] ?: id, 15f, Color.WHITE, true),
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        head.addView(
+            Switch(this).apply {
+                isChecked = b.on
+                setOnCheckedChangeListener { _, on ->
+                    b.on = on
+                    style.look = 2
+                    more.visibility = if (on) View.VISIBLE else View.GONE
+                    changed(true)
+                }
+            }
+        )
+        box.addView(head)
+
+        // размер блока
+        val sizeNames = listOf("Мелко", "Средне", "Крупно")
+        val sizeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val chips = mutableListOf<TextView>()
+        for (i in sizeNames.indices) {
+            val chip = TextView(this).apply {
+                text = sizeNames[i]
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            chips.add(chip)
+            sizeRow.addView(
+                chip,
+                LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i < sizeNames.size - 1) rightMargin = dp(6) }
+            )
+        }
+        fun paintChips() {
+            for (i in chips.indices) {
+                val sel = b.size == i
+                chips[i].background = chipBg(sel)
+                chips[i].setTextColor(if (sel) Color.WHITE else soft)
+            }
+        }
+        for (i in chips.indices) {
+            chips[i].setOnClickListener {
+                b.size = i
+                style.look = 2
+                paintChips()
+                changed(true)
+            }
+        }
+        paintChips()
+        more.addView(sizeRow, lp(10))
+
+        // цвет блока: первый кружок — «авто»
+        val swatches = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val auto = TextView(this).apply {
+            text = "авто"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(40, 255, 255, 255))
+                setStroke(dp(1), Color.argb(150, 255, 255, 255))
+            }
+            setOnClickListener {
+                b.color = 0
+                style.look = 2
+                changed(true)
+            }
+        }
+        swatches.addView(auto, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(8) })
+        for (code in palette) {
+            val col = Color.parseColor(code)
+            val sw = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(col)
+                    setStroke(dp(1), Color.argb(150, 255, 255, 255))
+                }
+                setOnClickListener {
+                    b.color = col
+                    style.look = 2
+                    changed(true)
+                }
+            }
+            swatches.addView(sw, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(8) })
+        }
+        more.addView(
+            HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(swatches)
+            },
+            lp(10)
+        )
+        box.addView(more)
+        return box
+    }
+
     /** Стиль виджета, фото на фоне и свой шрифт. */
     private fun buildExtraCard(): View {
         val extra = card()
@@ -1132,7 +1317,7 @@ class MainActivity : Activity() {
 
         extra.addView(label("Стиль виджета", 13f, soft), lp(12))
         val looks = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val names = listOf("Стекло", "Тёмный")
+        val names = listOf("Стекло", "Тёмный", "Конструктор")
         for (i in names.indices) {
             val sel = style.look == i
             val chip = TextView(this).apply {
@@ -1151,7 +1336,7 @@ class MainActivity : Activity() {
             }
             looks.addView(
                 chip,
-                LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i == 0) rightMargin = dp(8) }
+                LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i < names.size - 1) rightMargin = dp(8) }
             )
         }
         extra.addView(looks, lp(6))
