@@ -10,10 +10,12 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
 import android.os.Bundle
 import android.widget.RemoteViews
 import java.util.Calendar
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /** Виджет 4×2. Любой из трёх виджетов можно растягивать — раскладка подстроится. */
@@ -120,8 +122,25 @@ open class ScheduleWidget : AppWidgetProvider() {
                 context, 1, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            // Неточный будильник не требует специальных разрешений
-            am.set(AlarmManager.RTC, target.timeInMillis, pi)
+            // В тёмном виде кружок показывает минуты, поэтому во время урока обновляем раз в минуту
+            val perMinute = Settings.load(context).look == 1 && s.started
+            var at = target.timeInMillis
+            if (perMinute) {
+                val nextMinute = Calendar.getInstance().apply {
+                    add(Calendar.MINUTE, 1)
+                    set(Calendar.SECOND, 2)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                at = min(at, nextMinute.timeInMillis)
+            }
+            val exact = perMinute &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms())
+            try {
+                if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC, at, pi)
+                else am.set(AlarmManager.RTC, at, pi)
+            } catch (e: SecurityException) {
+                am.set(AlarmManager.RTC, at, pi)
+            }
         }
     }
 }

@@ -76,6 +76,12 @@ object Schedule {
         val dayLabel: String,
         val following: List<Lesson>,
         val nextEventMinutes: Int?, // минуты от полуночи сегодня, когда стоит обновить виджет
+        val dayLessons: List<Lesson> = emptyList(), // все уроки показанного дня
+        val currentIndex: Int = -1,                 // номер текущего/ближайшего урока в этом списке
+        val dayName: String = "",                   // «Вторник»
+        val started: Boolean = false,               // урок уже идёт
+        val minutesLeft: Int = -1,                  // минут до конца урока (или до начала)
+        val fraction: Float = 1f,                   // сколько урока осталось, 0..1
     )
 
     fun compute(ctx: Context, cal: Calendar = Calendar.getInstance()): State {
@@ -89,9 +95,13 @@ object Schedule {
                 val l = lessons[idx]
                 val started = l.start <= nowMin
                 val next = if (started) l.end else l.start
+                val total = (l.end - l.start).coerceAtLeast(1)
                 return State(
                     if (started) "СЕЙЧАС УРОК" else "СЛЕДУЮЩИЙ УРОК",
-                    l, "Сегодня", lessons.drop(idx + 1), next
+                    l, "Сегодня", lessons.drop(idx + 1), next,
+                    lessons, idx, WEEK_NAMES[today], started,
+                    if (started) l.end - nowMin else l.start - nowMin,
+                    if (started) ((l.end - nowMin).toFloat() / total).coerceIn(0f, 1f) else 1f
                 )
             }
         }
@@ -108,7 +118,10 @@ object Schedule {
                         d == 0 -> "В понедельник"
                         else -> DAY_NAMES[d]
                     }
-                    return State("СЛЕДУЮЩИЙ УРОК", lessons[0], label, lessons.drop(1), null)
+                    return State(
+                        "СЛЕДУЮЩИЙ УРОК", lessons[0], label, lessons.drop(1), null,
+                        lessons, 0, WEEK_NAMES[d]
+                    )
                 }
             }
             offset++

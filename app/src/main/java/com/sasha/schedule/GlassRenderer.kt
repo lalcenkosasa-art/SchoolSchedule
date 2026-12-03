@@ -1,9 +1,12 @@
 package com.sasha.schedule
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.text.TextPaint
@@ -76,8 +79,56 @@ object GlassRenderer {
         c.drawRoundRect(rect, r, r, border)
     }
 
+    /** Рисует картинку так, чтобы она закрыла весь прямоугольник (обрезая лишнее по краям). */
+    fun drawCover(c: Canvas, b: Bitmap, rect: RectF) {
+        val sc = max(rect.width() / b.width, rect.height() / b.height)
+        val dx = rect.left + (rect.width() - b.width * sc) / 2f
+        val dy = rect.top + (rect.height() - b.height * sc) / 2f
+        val m = Matrix()
+        m.setScale(sc, sc)
+        m.postTranslate(dx, dy)
+        c.drawBitmap(b, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+    }
+
+    /** Основа виджета: фото (если выбрано), затем стекло или тёмная заливка. */
+    private fun drawBase(c: Canvas, w: Float, h: Float, d: Float, st: Style) {
+        val inset = 1f * d
+        val rect = RectF(inset, inset, w - inset, h - inset)
+        val r = st.radiusDp * d
+        val photo = if (st.useBg) Settings.bgBitmap else null
+
+        if (photo != null) {
+            c.save()
+            val clip = Path()
+            clip.addRoundRect(rect, r, r, Path.Direction.CW)
+            c.clipPath(clip)
+            drawCover(c, photo, rect)
+            c.drawColor(Color.argb((st.bgDim * 255 / 100).coerceIn(0, 255), 0, 0, 0))
+            c.restore()
+        }
+
+        if (st.look == 1) {
+            if (photo == null) {
+                val a = st.glassAlpha * 255 / 100
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+                fill.shader = LinearGradient(
+                    0f, 0f, w, h,
+                    withAlpha(st.color1, a), withAlpha(st.color2, a), Shader.TileMode.CLAMP
+                )
+                c.drawRoundRect(rect, r, r, fill)
+            }
+            val border = Paint(Paint.ANTI_ALIAS_FLAG)
+            border.style = Paint.Style.STROKE
+            border.strokeWidth = 1f * d
+            border.color = Color.argb(50, 255, 255, 255)
+            c.drawRoundRect(rect, r, r, border)
+        } else {
+            drawGlass(c, w, h, d, st)
+        }
+    }
+
     fun render(c: Canvas, w: Float, h: Float, d: Float, st: Style, s: Schedule.State) {
-        drawGlass(c, w, h, d, st)
+        drawBase(c, w, h, d, st)
 
         val wdp = w / d
         val hdp = h / d
@@ -89,7 +140,7 @@ object GlassRenderer {
             return
         }
         if (wide && !tall) {
-            drawMedium(c, w, h, d, st, s)
+            if (st.look == 1) drawDarkWide(c, w, h, d, st, s) else drawMedium(c, w, h, d, st, s)
             return
         }
 
@@ -149,6 +200,108 @@ object GlassRenderer {
 
         val panel = RectF(w * 0.62f, pad, w - pad, h - pad)
         drawPanel(c, st, s, d, (k * 0.9f).coerceIn(0.8f, 1.5f), panel, true, true)
+    }
+
+    /**
+     * Тёмный вид для 4×2: слева день, номер и название урока, кружок с минутами и «Далее»,
+     * справа список всех уроков дня с подсветкой текущего.
+     */
+    private fun drawDarkWide(c: Canvas, w: Float, h: Float, d: Float, st: Style, s: Schedule.State) {
+        val pad = 14f * d
+        val k = min(w / d / 330f, h / d / 120f).coerceIn(0.75f, 1.8f) * (st.textScale / 100f)
+        val leftW = w * 0.58f - pad
+        val l = s.current
+        val soft = withAlpha(st.textColor, 150)
+
+        val dayP = paint(st, d, soft, 11f * d * k, true)
+        val lblP = paint(st, d, st.accentColor, 13f * d * k, true)
+        val subjP = paint(st, d, st.textColor, 28f * d * k, true)
+
+        var y = pad + lblP.textSize
+        val dayText = (if (s.dayName.isNotEmpty()) s.dayName else s.dayLabel).uppercase()
+        val num = s.currentIndex + 1
+        val today = s.dayLabel == "Сегодня"
+        val lbl = when {
+            l == null -> s.label
+            today && s.started -> "УРОК $num"
+            today -> "ДАЛЕЕ · УРОК $num"
+            else -> "УРОК $num"
+        }
+        val dayW = min(dayP.measureText(dayText), leftW * 0.55f)
+        drawFit(c, dayText, pad, y, dayP, leftW * 0.55f)
+        drawFit(c, lbl, pad + dayW + 8f * d * k, y, lblP, leftW - dayW - 8f * d * k)
+
+        y += 4f * d * k + subjP.textSize
+        drawFit(c, l?.subject ?: "Нет уроков", pad, y, subjP, leftW)
+
+        // кружок: сколько осталось до конца урока (или до начала)
+        val ringTop = y + 7f * d * k
+        val dia = min(h - ringTop - pad, 54f * d * k)
+        var textX = pad
+        if (dia >= 20f * d) {
+            val sw = dia * 0.13f
+            val rad = (dia - sw) / 2f
+            val cx = pad + dia / 2f
+            val cy = ringTop + dia / 2f
+            val track = Paint(Paint.ANTI_ALIAS_FLAG)
+            track.style = Paint.Style.STROKE
+            track.strokeWidth = sw
+            track.color = withAlpha(st.accentColor, 70)
+            c.drawCircle(cx, cy, rad, track)
+            if (s.fraction > 0.01f && l != null) {
+                val arc = Paint(Paint.ANTI_ALIAS_FLAG)
+                arc.style = Paint.Style.STROKE
+                arc.strokeWidth = sw
+                arc.strokeCap = Paint.Cap.ROUND
+                arc.color = st.accentColor
+                c.drawArc(RectF(cx - rad, cy - rad, cx + rad, cy + rad), -90f, 360f * s.fraction, false, arc)
+            }
+            val centerText = if (s.minutesLeft >= 0) s.minutesLeft.toString() else (l?.startText() ?: "—")
+            val numP = paint(st, d, st.textColor, dia * 0.38f, true, Paint.Align.CENTER)
+            drawFit(c, centerText, cx, cy + numP.textSize * 0.35f, numP, dia - sw * 2.4f)
+            textX = pad + dia + 10f * d * k
+        }
+
+        val textW = leftW - (textX - pad)
+        if (textW > 20f * d) {
+            val next = s.following.firstOrNull()
+            val cyText = ringTop + (if (dia > 0f) dia else 30f * d) / 2f
+            val smallP = paint(st, d, soft, 11f * d * k, false)
+            val nameP = paint(st, d, st.textColor, 16f * d * k, true)
+            if (next != null) {
+                drawFit(c, "Далее:", textX, cyText - 3f * d * k, smallP, textW)
+                drawFit(c, next.subject, textX, cyText + nameP.textSize * 0.95f, nameP, textW)
+            } else if (l != null) {
+                drawFit(c, "Последний урок", textX, cyText + 4f * d * k, smallP, textW)
+            }
+        }
+
+        // правая колонка: все уроки дня
+        val items = s.dayLessons
+        if (items.isNotEmpty()) {
+            val lx = w * 0.63f
+            val lw = w - pad - lx
+            val n = items.size
+            val rowH = ((h - 2f * pad) / max(n, 6)).coerceAtMost(26f * d * k)
+            var ry = (h - rowH * n) / 2f
+            val fs = min(rowH * 0.62f, 15f * d * k)
+            val numW = fs * 1.35f
+            for (i in items.indices) {
+                val current = i == s.currentIndex
+                val past = today && i < s.currentIndex
+                val dim = if (past) 0.45f else 1f
+                val base = ry + rowH / 2f + fs * 0.35f
+                val numP = paint(st, d, withAlpha(soft, (150 * dim).toInt()), fs, false)
+                val nameColor = when {
+                    current -> st.accentColor
+                    else -> withAlpha(st.textColor, (255 * dim).toInt())
+                }
+                val nameP = paint(st, d, nameColor, fs, current)
+                drawFit(c, "${i + 1}.", lx, base, numP, numW)
+                drawFit(c, items[i].subject, lx + numW, base, nameP, lw - numW)
+                ry += rowH
+            }
+        }
     }
 
     private fun drawStrip(c: Canvas, w: Float, h: Float, d: Float, st: Style, s: Schedule.State) {

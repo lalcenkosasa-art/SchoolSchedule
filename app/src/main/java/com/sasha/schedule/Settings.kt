@@ -1,8 +1,13 @@
 package com.sasha.schedule
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Typeface
+import java.io.File
+import kotlin.math.max
 
 /** Внешний вид виджета. Все поля меняются в приложении. */
 data class Style(
@@ -14,6 +19,9 @@ data class Style(
     var radiusDp: Int,   // скругление углов
     var font: String,
     var textScale: Int,  // 80..140, %
+    var look: Int = 0,           // 0 — стекло, 1 — тёмный
+    var useBg: Boolean = false,  // фото на фоне
+    var bgDim: Int = 35,         // затемнение фото, %
 )
 
 data class Preset(val name: String, val style: Style)
@@ -32,6 +40,8 @@ object Settings {
         Preset("Мята", Style(c("#11998E"), c("#38EF7D"), c("#FFFFFF"), c("#E0FFF0"), 50, 28, "normal", 100)),
         Preset("Сирень", Style(c("#8E6BDB"), c("#D45EC1"), c("#FFFFFF"), c("#F6E0FF"), 50, 28, "normal", 100)),
         Preset("Графит", Style(c("#3A3F4B"), c("#14161B"), c("#FFFFFF"), c("#9AA3B5"), 70, 24, "normal", 100)),
+        Preset("Ночь", Style(c("#000000"), c("#0A0A0F"), c("#FFFFFF"), c("#3D8BFF"), 100, 26, "normal", 100, 1)),
+        Preset("Уголь", Style(c("#101010"), c("#1C1C22"), c("#FFFFFF"), c("#FF9F0A"), 100, 26, "normal", 100, 1)),
     )
 
     val FONTS: List<FontOption> = listOf(
@@ -46,7 +56,110 @@ object Settings {
         FontOption("mono", "Моно", "monospace"),
     )
 
+    // ---------- Свой фон и шрифт ----------
+
+    @Volatile var bgBitmap: Bitmap? = null
+    @Volatile var customFace: Typeface? = null
+    private var bgStamp = -1L
+    private var fontStamp = -1L
+
+    /** Подгружает фото и шрифт, сохранённые в приложении (если файлы изменились). */
+    fun refreshAssets(ctx: Context) {
+        val bg = File(ctx.filesDir, "bg.jpg")
+        val bs = if (bg.exists()) bg.lastModified() else 0L
+        if (bs != bgStamp) {
+            bgStamp = bs
+            bgBitmap = if (bs == 0L) null else try {
+                BitmapFactory.decodeFile(bg.path)
+            } catch (e: Throwable) {
+                null
+            }
+        }
+        val ff = File(ctx.filesDir, "font.ttf")
+        val fs = if (ff.exists()) ff.lastModified() else 0L
+        if (fs != fontStamp) {
+            fontStamp = fs
+            customFace = if (fs == 0L) null else try {
+                Typeface.createFromFile(ff)
+            } catch (e: Throwable) {
+                null
+            }
+        }
+    }
+
+    /** Копирует выбранное фото в память приложения, уменьшает и поворачивает как на снимке. */
+    fun saveBackground(ctx: Context, uri: android.net.Uri): Boolean {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            var sample = 1
+            while (max(opts.outWidth, opts.outHeight) / sample > 2400) sample *= 2
+            val o2 = BitmapFactory.Options().apply { inSampleSize = sample }
+            val raw = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o2) }
+                ?: return false
+
+            val orientation = try {
+                ctx.contentResolver.openInputStream(uri)?.use {
+                    android.media.ExifInterface(it).getAttributeInt(
+                        android.media.ExifInterface.TAG_ORIENTATION,
+                        android.media.ExifInterface.ORIENTATION_NORMAL
+                    )
+                } ?: android.media.ExifInterface.ORIENTATION_NORMAL
+            } catch (e: Exception) {
+                android.media.ExifInterface.ORIENTATION_NORMAL
+            }
+            val deg = when (orientation) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            val m = Matrix()
+            val longest = max(raw.width, raw.height)
+            val f = if (longest > 1280) 1280f / longest else 1f
+            m.postScale(f, f)
+            if (deg != 0f) m.postRotate(deg)
+            val out = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+
+            File(ctx.filesDir, "bg.jpg").outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            refreshAssets(ctx)
+            bgBitmap != null
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
+    fun clearBackground(ctx: Context) {
+        File(ctx.filesDir, "bg.jpg").delete()
+        refreshAssets(ctx)
+    }
+
+    /** Копирует выбранный файл шрифта (.ttf / .otf). */
+    fun saveFont(ctx: Context, uri: android.net.Uri): Boolean {
+        return try {
+            val f = File(ctx.filesDir, "font.ttf")
+            ctx.contentResolver.openInputStream(uri)?.use { input ->
+                f.outputStream().use { input.copyTo(it) }
+            } ?: return false
+            Typeface.createFromFile(f)
+            refreshAssets(ctx)
+            customFace != null
+        } catch (e: Throwable) {
+            File(ctx.filesDir, "font.ttf").delete()
+            refreshAssets(ctx)
+            false
+        }
+    }
+
+    fun clearFont(ctx: Context) {
+        File(ctx.filesDir, "font.ttf").delete()
+        refreshAssets(ctx)
+    }
+
     fun typeface(key: String, bold: Boolean): Typeface {
+        if (key == "custom") {
+            customFace?.let { return Typeface.create(it, if (bold) Typeface.BOLD else Typeface.NORMAL) }
+        }
         val f = FONTS.firstOrNull { it.key == key } ?: FONTS[0]
         return Typeface.create(f.family, if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
@@ -54,6 +167,7 @@ object Settings {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun load(ctx: Context): Style {
+        refreshAssets(ctx)
         val d = PRESETS[0].style
         val p = prefs(ctx)
         return Style(
@@ -65,6 +179,9 @@ object Settings {
             p.getInt("radiusDp", d.radiusDp),
             p.getString("font", d.font) ?: d.font,
             p.getInt("textScale", d.textScale),
+            p.getInt("look", 0),
+            p.getBoolean("useBg", false),
+            p.getInt("bgDim", 35),
         )
     }
 
@@ -78,6 +195,9 @@ object Settings {
             .putInt("radiusDp", s.radiusDp)
             .putString("font", s.font)
             .putInt("textScale", s.textScale)
+            .putInt("look", s.look)
+            .putBoolean("useBg", s.useBg)
+            .putInt("bgDim", s.bgDim)
             .apply()
     }
 

@@ -41,6 +41,12 @@ class BackdropView(context: Context, private val styleOf: () -> Style) : View(co
         val st = styleOf()
         val w = width.toFloat()
         val h = height.toFloat()
+        val photo = if (st.useBg) Settings.bgBitmap else null
+        if (photo != null) {
+            GlassRenderer.drawCover(canvas, photo, RectF(0f, 0f, w, h))
+            canvas.drawColor(Color.argb((st.bgDim * 255 / 100).coerceIn(0, 255), 0, 0, 0))
+            return
+        }
         paint.shader = LinearGradient(
             0f, 0f, w, h, dark(st.color1, 0.45f), dark(st.color2, 0.22f), Shader.TileMode.CLAMP
         )
