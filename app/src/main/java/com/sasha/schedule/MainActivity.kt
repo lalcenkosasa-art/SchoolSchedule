@@ -6,6 +6,8 @@ import android.animation.ValueAnimator
 import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -39,6 +41,8 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
+import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Calendar
 
 class MainActivity : Activity() {
@@ -51,11 +55,12 @@ class MainActivity : Activity() {
     private lateinit var host: FrameLayout
     private lateinit var tabBar: GlassTabBar
     private lateinit var homeBox: LinearLayout
-    private lateinit var weekBox: LinearLayout
+    private lateinit var monthBox: LinearLayout
 
     private val pages = arrayOfNulls<ScrollView>(5)
     private var current = 0
-    private var weekDay = 0
+    private var shownMonth: YearMonth = YearMonth.now()
+    private var selDate: LocalDate = LocalDate.now()
     private var transition: ValueAnimator? = null
 
     private var remAfter = 1
@@ -226,7 +231,7 @@ class MainActivity : Activity() {
         rootFrame.addView(host, FrameLayout.LayoutParams(MATCH, MATCH))
 
         pages[0] = buildHomePage()
-        pages[1] = buildWeekPage()
+        pages[1] = buildMonthPage()
         pages[2] = buildRemindersPage()
         pages[3] = buildStylePage()
         pages[4] = buildEditPage()
@@ -238,7 +243,7 @@ class MainActivity : Activity() {
 
         tabBar = GlassTabBar(
             this,
-            listOf("Сегодня", "Неделя", "Перемены", "Вид", "Уроки"),
+            listOf("Сегодня", "Месяц", "Перемены", "Вид", "Уроки"),
             listOf(backdrop, host),
             { dark(style.color2, 0.45f) }
         ) { switchTo(it) }
@@ -291,7 +296,7 @@ class MainActivity : Activity() {
         current = i
         when (i) {
             0 -> fillHome()
-            1 -> fillWeek()
+            1 -> fillMonth()
             2 -> fillReminders()
         }
 
@@ -361,8 +366,9 @@ class MainActivity : Activity() {
         val cal = Calendar.getInstance()
         val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val todayIdx = Schedule.dayIndex(cal)
-        val focus = Schedule.focusDay(this, cal)
-        val focusDay = focus.first
+        val focus = Schedule.focusDate(this, cal)
+        val focusDate = focus.first
+        val focusDay = focusDate.dayOfWeek.value - 1
         val offset = focus.second
         val s = Schedule.compute(this, cal)
 
@@ -412,10 +418,10 @@ class MainActivity : Activity() {
         val title = when (offset) {
             0 -> "Сегодня"
             1 -> "Завтра · ${Schedule.WEEK_NAMES[focusDay]}"
-            else -> Schedule.WEEK_NAMES[focusDay]
+            else -> "${Schedule.WEEK_NAMES[focusDay]}, ${Schedule.dateLabel(focusDate)}"
         }
         box.addView(label(title, 19f, Color.WHITE, true), lp(24))
-        val lessons = Schedule.lessonsFor(this, focusDay)
+        val lessons = Schedule.lessonsOn(this, focusDate)
         if (lessons.isEmpty()) {
             box.addView(emptyNote(), lp(10))
         } else {
@@ -427,7 +433,7 @@ class MainActivity : Activity() {
                     l.start <= nowMin -> 1
                     else -> 0
                 }
-                box.addView(lessonRow(i + 1, l, state), lp(8))
+                box.addView(lessonRow(i + 1, l, state, focusDate), lp(8))
             }
             box.addView(label("Нажми на урок, чтобы записать домашку", 12f, soft), lp(10))
         }
@@ -447,7 +453,7 @@ class MainActivity : Activity() {
         }
 
     /** state: -1 — урок прошёл, 0 — обычный, 1 — идёт сейчас. */
-    private fun lessonRow(num: Int, l: Lesson, state: Int): View {
+    private fun lessonRow(num: Int, l: Lesson, state: Int, date: LocalDate): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -475,7 +481,7 @@ class MainActivity : Activity() {
             }
         }
         row.addView(badge, LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(12) })
-        val hw = Homework.get(this, l.subject)
+        val hw = Homework.get(this, date, l.subject)
         val middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         middle.addView(styled(l.subject, 17f, Color.WHITE, 2))
         if (hw.isNotEmpty()) {
@@ -487,14 +493,14 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(10) }
         )
         row.isClickable = true
-        row.setOnClickListener { editHomework(l.subject) }
+        row.setOnClickListener { editHomework(date, l.subject) }
         return row
     }
 
     /** Окно, где записывается или стирается домашка по предмету. */
-    private fun editHomework(subject: String) {
+    private fun editHomework(date: LocalDate, subject: String) {
         val input = EditText(this).apply {
-            setText(Homework.get(this@MainActivity, subject))
+            setText(Homework.get(this@MainActivity, date, subject))
             hint = "Что задали"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -502,14 +508,14 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(12), dp(20), dp(12))
         }
         AlertDialog.Builder(this)
-            .setTitle("Домашка: $subject")
+            .setTitle("Домашка: $subject, ${Schedule.dateLabel(date)}")
             .setView(input)
             .setPositiveButton("Сохранить") { _, _ ->
-                Homework.set(this, subject, input.text.toString())
+                Homework.set(this, date, subject, input.text.toString())
                 refreshLessonPages()
             }
             .setNeutralButton("Сделано") { _, _ ->
-                Homework.set(this, subject, "")
+                Homework.set(this, date, subject, "")
                 refreshLessonPages()
             }
             .setNegativeButton("Отмена", null)
@@ -518,7 +524,7 @@ class MainActivity : Activity() {
 
     private fun refreshLessonPages() {
         fillHome()
-        fillWeek()
+        fillMonth()
     }
 
     private fun openJournal() {
@@ -529,57 +535,227 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---------- страница 2: неделя ----------
+    // ---------- страница 2: месяц ----------
 
-    private fun buildWeekPage(): ScrollView {
-        weekBox = pageContent()
-        weekDay = Schedule.focusDay(this).first
-        fillWeek()
-        return scrollOf(weekBox)
+    private fun buildMonthPage(): ScrollView {
+        monthBox = pageContent()
+        val f = Schedule.focusDate(this).first
+        selDate = f
+        shownMonth = YearMonth.from(f)
+        fillMonth()
+        return scrollOf(monthBox)
     }
 
-    private fun fillWeek() {
-        val box = weekBox
-        box.removeAllViews()
-        box.addView(label("Неделя", 32f, Color.WHITE, true))
-        box.addView(label("Выбери день, чтобы посмотреть уроки", 14f, soft), lp(2))
+    private fun marksFor(ym: YearMonth): IntArray {
+        val marks = IntArray(32)
+        val hw = Homework.daysWithHomework(this, ym)
+        for (day in 1..ym.lengthOfMonth()) {
+            val date = ym.atDay(day)
+            var m = 0
+            if (Schedule.lessonsOn(this, date).isNotEmpty()) m = m or 1
+            if (day in hw) m = m or 2
+            if (Schedule.hasChange(this, date)) m = m or 4
+            marks[day] = m
+        }
+        return marks
+    }
 
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val shortNames = listOf("Пн", "Вт", "Ср", "Чт", "Пт")
-        for (i in 0..4) {
-            val sel = i == weekDay
-            val chip = TextView(this).apply {
-                text = shortNames[i]
-                textSize = 16f
-                gravity = Gravity.CENTER
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(if (sel) Color.WHITE else soft)
-                setPadding(0, dp(12), 0, dp(12))
-                background = GradientDrawable().apply {
-                    setColor(Color.argb(if (sel) 95 else 30, 255, 255, 255))
-                    cornerRadius = dp(16).toFloat()
-                    setStroke(dp(1), Color.argb(if (sel) 210 else 60, 255, 255, 255))
-                }
-                setOnClickListener {
-                    weekDay = i
-                    fillWeek()
-                }
-            }
-            chips.addView(
-                chip,
-                LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i < 4) rightMargin = dp(8) }
+    private fun refreshAll() {
+        fillHome()
+        fillMonth()
+        ScheduleWidget.refresh(this)
+        Reminders.scheduleAll(this)
+    }
+
+    private fun navButton(text: String, onClick: () -> Unit): View =
+        TextView(this).apply {
+            this.text = text
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = chipBg(false)
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+
+    private fun fillMonth() {
+        val box = monthBox
+        box.removeAllViews()
+        box.addView(label("Календарь", 32f, Color.WHITE, true))
+        box.addView(label("Нажми на день: уроки, домашка, выходной или замена", 14f, soft), lp(2))
+
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        nav.addView(
+            navButton("‹") {
+                shownMonth = shownMonth.minusMonths(1)
+                selDate = if (shownMonth == YearMonth.now()) LocalDate.now() else shownMonth.atDay(1)
+                fillMonth()
+            },
+            LinearLayout.LayoutParams(dp(48), dp(44))
+        )
+        nav.addView(
+            label(
+                "${Schedule.MONTHS_NOM[shownMonth.monthValue - 1]} ${shownMonth.year}", 20f, Color.WHITE, true
+            ).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        nav.addView(
+            navButton("›") {
+                shownMonth = shownMonth.plusMonths(1)
+                selDate = if (shownMonth == YearMonth.now()) LocalDate.now() else shownMonth.atDay(1)
+                fillMonth()
+            },
+            LinearLayout.LayoutParams(dp(48), dp(44))
+        )
+        box.addView(nav, lp(18))
+
+        val grid = MonthView(this, { style }) { date ->
+            selDate = date
+            fillMonth()
+        }
+        grid.month = shownMonth
+        grid.selected = selDate
+        grid.marks = marksFor(shownMonth)
+        box.addView(grid, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+
+        // выбранный день
+        val date = selDate
+        val dow = date.dayOfWeek.value - 1
+        box.addView(
+            label("${Schedule.WEEK_NAMES[dow]}, ${Schedule.dateLabel(date)}", 19f, Color.WHITE, true), lp(18)
+        )
+        val lessons = Schedule.lessonsOn(this, date)
+        val dayChanged = Schedule.hasChange(this, date)
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        if (dayChanged) {
+            actions.addView(
+                button("Как по расписанию", Color.argb(40, 255, 255, 255), Color.WHITE) {
+                    Schedule.setOverride(this, date, null)
+                    Schedule.setOff(this, date, false)
+                    refreshAll()
+                },
+                LinearLayout.LayoutParams(0, WRAP, 1f).apply { rightMargin = dp(8) }
+            )
+        } else if (lessons.isNotEmpty()) {
+            actions.addView(
+                button("Сделать выходным", Color.argb(40, 255, 255, 255), Color.WHITE) {
+                    Schedule.setOverride(this, date, null)
+                    Schedule.setOff(this, date, true)
+                    refreshAll()
+                },
+                LinearLayout.LayoutParams(0, WRAP, 1f).apply { rightMargin = dp(8) }
             )
         }
-        box.addView(chips, lp(18))
+        actions.addView(
+            button("Изменить уроки", Color.argb(40, 255, 255, 255), Color.WHITE) {
+                editDayLessons(date)
+            },
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        box.addView(actions, lp(10))
 
-        box.addView(label(Schedule.WEEK_NAMES[weekDay], 20f, Color.WHITE, true), lp(22))
-        val lessons = Schedule.lessonsFor(this, weekDay)
         if (lessons.isEmpty()) {
-            box.addView(emptyNote(), lp(10))
+            val note = label(
+                if (Schedule.isOff(this, date)) "В этот день уроков нет (выходной или каникулы)."
+                else "В этот день уроков нет.",
+                14f, soft
+            )
+            note.setPadding(dp(16), dp(14), dp(16), dp(14))
+            note.background = glass(18, 30)
+            box.addView(note, lp(10))
         } else {
-            for (i in lessons.indices) box.addView(lessonRow(i + 1, lessons[i], 0), lp(8))
+            for (i in lessons.indices) box.addView(lessonRow(i + 1, lessons[i], 0, date), lp(8))
+            box.addView(label("Нажми на урок, чтобы записать домашку", 12f, soft), lp(10))
         }
+
+        // каникулы
+        val vac = card()
+        vac.addView(label("Каникулы", 18f, Color.WHITE, true))
+        vac.addView(label("В эти дни уроков нет, виджет и напоминания их пропускают", 12f, soft), lp(4))
+        for (v in Schedule.vacations(this)) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(
+                label("${Schedule.dateLabel(v.first)} – ${Schedule.dateLabel(v.second)}", 15f, Color.WHITE),
+                LinearLayout.LayoutParams(0, WRAP, 1f)
+            )
+            row.addView(
+                label("✕", 18f, soft, true).apply {
+                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                    setOnClickListener {
+                        Schedule.removeVacation(this@MainActivity, v.first, v.second)
+                        refreshAll()
+                    }
+                }
+            )
+            vac.addView(row, lp(8))
+        }
+        vac.addView(
+            button("Добавить каникулы", Color.argb(40, 255, 255, 255), Color.WHITE) { pickVacation() },
+            lp(12)
+        )
+        box.addView(vac, lp(22))
         refreshFrostLater()
+    }
+
+    /** Меняет уроки только на один день. Пустой список делает день выходным. */
+    private fun editDayLessons(date: LocalDate) {
+        val current = Schedule.lessonsOn(this, date).joinToString("\n") { it.subject }
+        val input = EditText(this).apply {
+            setText(current)
+            hint = "Один урок на строку"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            gravity = Gravity.TOP
+            minLines = 6
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Уроки: ${Schedule.dateLabel(date)}")
+            .setView(input)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val text = input.text.toString()
+                if (text.isBlank()) {
+                    Schedule.setOverride(this, date, null)
+                    Schedule.setOff(this, date, true)
+                } else {
+                    Schedule.setOff(this, date, false)
+                    Schedule.setOverride(this, date, text)
+                }
+                refreshAll()
+            }
+            .setNeutralButton("Как по расписанию") { _, _ ->
+                Schedule.setOverride(this, date, null)
+                Schedule.setOff(this, date, false)
+                refreshAll()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    /** Два выбора даты подряд: первый и последний день каникул. */
+    private fun pickVacation() {
+        val d = selDate
+        DatePickerDialog(
+            this,
+            { _, y, m, day ->
+                val start = LocalDate.of(y, m + 1, day)
+                DatePickerDialog(
+                    this,
+                    { _, y2, m2, day2 ->
+                        Schedule.addVacation(this, start, LocalDate.of(y2, m2 + 1, day2))
+                        refreshAll()
+                    },
+                    y, m, day
+                ).apply { setTitle("Последний день каникул") }.show()
+            },
+            d.year, d.monthValue - 1, d.dayOfMonth
+        ).apply { setTitle("Первый день каникул") }.show()
     }
 
     // ---------- страница 3: перемены (напоминания) ----------
@@ -752,6 +928,46 @@ class MainActivity : Activity() {
         } else {
             for (r in list) box.addView(reminderRow(r), lp(8))
         }
+
+        val evening = card()
+        evening.addView(label("Вечером: домашка на завтра", 18f, Color.WHITE, true))
+        evening.addView(
+            label("В выбранное время придёт список домашки на ближайший учебный день", 12f, soft),
+            lp(4)
+        )
+        val evRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val evMin = Evening.minutes(this)
+        evRow.addView(
+            label("Время: ${Reminders.fmt(evMin)}", 16f, Color.WHITE, true).apply {
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = chipBg(false)
+                setOnClickListener {
+                    TimePickerDialog(
+                        this@MainActivity,
+                        { _, h, m ->
+                            Evening.setTime(this@MainActivity, h * 60 + m)
+                            fillReminders()
+                        },
+                        evMin / 60, evMin % 60, true
+                    ).show()
+                }
+            },
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        evRow.addView(
+            Switch(this).apply {
+                isChecked = Evening.enabled(this@MainActivity)
+                setOnCheckedChangeListener { _, on ->
+                    Evening.setEnabled(this@MainActivity, on)
+                    if (on) askNotificationPermission()
+                }
+            }
+        )
+        evening.addView(evRow, lp(12))
+        box.addView(evening, lp(22))
 
         box.addView(
             button("Проверить уведомление", Color.TRANSPARENT, soft) {
