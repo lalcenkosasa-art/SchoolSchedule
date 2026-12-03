@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -73,6 +74,9 @@ class MainActivity : Activity() {
             handler.postDelayed(this, 20_000)
         }
     }
+
+    private val REQ_BG = 201
+    private val REQ_FONT = 202
 
     private val soft = Color.parseColor("#C9CFE0")
     private val palette = listOf(
@@ -425,7 +429,14 @@ class MainActivity : Activity() {
                 }
                 box.addView(lessonRow(i + 1, l, state), lp(8))
             }
+            box.addView(label("Нажми на урок, чтобы записать домашку", 12f, soft), lp(10))
         }
+        box.addView(
+            button("Открыть электронный дневник", Color.argb(40, 255, 255, 255), Color.WHITE) {
+                openJournal()
+            },
+            lp(18)
+        )
         refreshFrostLater()
     }
 
@@ -464,15 +475,58 @@ class MainActivity : Activity() {
             }
         }
         row.addView(badge, LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(12) })
-        row.addView(
-            styled(l.subject, 17f, Color.WHITE, 2),
-            LinearLayout.LayoutParams(0, WRAP, 1f)
-        )
+        val hw = Homework.get(this, l.subject)
+        val middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        middle.addView(styled(l.subject, 17f, Color.WHITE, 2))
+        if (hw.isNotEmpty()) {
+            middle.addView(label("ДЗ: $hw", 13f, style.accentColor), lp(3))
+        }
+        row.addView(middle, LinearLayout.LayoutParams(0, WRAP, 1f))
         row.addView(
             label(l.timeText(), 14f, soft),
             LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(10) }
         )
+        row.isClickable = true
+        row.setOnClickListener { editHomework(l.subject) }
         return row
+    }
+
+    /** Окно, где записывается или стирается домашка по предмету. */
+    private fun editHomework(subject: String) {
+        val input = EditText(this).apply {
+            setText(Homework.get(this@MainActivity, subject))
+            hint = "Что задали"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            minLines = 2
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Домашка: $subject")
+            .setView(input)
+            .setPositiveButton("Сохранить") { _, _ ->
+                Homework.set(this, subject, input.text.toString())
+                refreshLessonPages()
+            }
+            .setNeutralButton("Сделано") { _, _ ->
+                Homework.set(this, subject, "")
+                refreshLessonPages()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun refreshLessonPages() {
+        fillHome()
+        fillWeek()
+    }
+
+    private fun openJournal() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://edu.rk.gov.ru/journal-app")))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Не удалось открыть дневник", Toast.LENGTH_SHORT).show()
+        }
     }
 
     // ---------- страница 2: неделя ----------
@@ -811,7 +865,7 @@ class MainActivity : Activity() {
                     setStroke(dp(1), Color.argb(120, 255, 255, 255))
                 }
                 setOnClickListener {
-                    style = p.style.copy()
+                    style = p.style.copy(font = style.font, useBg = style.useBg, bgDim = style.bgDim)
                     changed(true)
                     rebuildPage(3) { buildStylePage() }
                 }
@@ -851,7 +905,120 @@ class MainActivity : Activity() {
             lp(10)
         )
         root.addView(look, lp(18))
+        root.addView(buildExtraCard(), lp(14))
         return scrollOf(root)
+    }
+
+    /** Стиль виджета, фото на фоне и свой шрифт. */
+    private fun buildExtraCard(): View {
+        val extra = card()
+        extra.addView(label("Стиль, фон и шрифт", 18f, Color.WHITE, true))
+
+        extra.addView(label("Стиль виджета", 13f, soft), lp(12))
+        val looks = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val names = listOf("Стекло", "Тёмный")
+        for (i in names.indices) {
+            val sel = style.look == i
+            val chip = TextView(this).apply {
+                text = names[i]
+                textSize = 15f
+                gravity = Gravity.CENTER
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (sel) Color.WHITE else soft)
+                setPadding(0, dp(11), 0, dp(11))
+                background = chipBg(sel)
+                setOnClickListener {
+                    style.look = i
+                    changed(true)
+                    rebuildPage(3) { buildStylePage() }
+                }
+            }
+            looks.addView(
+                chip,
+                LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i == 0) rightMargin = dp(8) }
+            )
+        }
+        extra.addView(looks, lp(6))
+
+        extra.addView(label("Фото на фон (в приложении и в виджете)", 13f, soft), lp(16))
+        val photoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        photoRow.addView(
+            button("Выбрать фото", Color.argb(235, 255, 255, 255), Color.parseColor("#1B1F3B")) {
+                pickFile(REQ_BG, "image/*")
+            },
+            LinearLayout.LayoutParams(0, WRAP, 1f).apply { rightMargin = dp(8) }
+        )
+        photoRow.addView(
+            button("Убрать", Color.argb(40, 255, 255, 255), Color.WHITE) {
+                Settings.clearBackground(this)
+                style.useBg = false
+                changed(true)
+                rebuildPage(3) { buildStylePage() }
+            },
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        extra.addView(photoRow, lp(6))
+        if (style.useBg && Settings.bgBitmap != null) {
+            extra.addView(slider("Затемнение фото", 0, 85, style.bgDim, "%") { style.bgDim = it }, lp(12))
+        }
+
+        extra.addView(label("Свой шрифт (файл .ttf или .otf из памяти телефона)", 13f, soft), lp(16))
+        val fontRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fontRow.addView(
+            button("Выбрать шрифт", Color.argb(235, 255, 255, 255), Color.parseColor("#1B1F3B")) {
+                pickFile(REQ_FONT, "*/*")
+            },
+            LinearLayout.LayoutParams(0, WRAP, 1f).apply { rightMargin = dp(8) }
+        )
+        fontRow.addView(
+            button("Убрать", Color.argb(40, 255, 255, 255), Color.WHITE) {
+                Settings.clearFont(this)
+                if (style.font == "custom") style.font = "normal"
+                changed(true)
+                rebuildPage(3) { buildStylePage() }
+            },
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        extra.addView(fontRow, lp(6))
+        return extra
+    }
+
+    private fun pickFile(code: Int, type: String) {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = type
+        try {
+            startActivityForResult(i, code)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Не удалось открыть выбор файла", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQ_BG -> {
+                if (Settings.saveBackground(this, uri)) {
+                    style.useBg = true
+                    changed(true)
+                    rebuildPage(3) { buildStylePage() }
+                } else {
+                    Toast.makeText(this, "Не получилось открыть это фото", Toast.LENGTH_LONG).show()
+                }
+            }
+            REQ_FONT -> {
+                if (Settings.saveFont(this, uri)) {
+                    style.font = "custom"
+                    changed(true)
+                    rebuildPage(3) { buildStylePage() }
+                } else {
+                    Toast.makeText(this, "Не получилось открыть этот шрифт", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     // ---------- страница 5: уроки и звонки ----------
@@ -1056,12 +1223,14 @@ class MainActivity : Activity() {
             for (pair in chips) pair.first.background = chipBg(pair.second.key == style.font)
         }
 
-        for (f in Settings.FONTS) {
+        val fonts = Settings.FONTS +
+            (if (Settings.customFace != null) listOf(FontOption("custom", "Свой", "sans-serif")) else emptyList())
+        for (f in fonts) {
             val tv = TextView(this).apply {
                 text = f.title
                 textSize = 15f
                 setTextColor(Color.WHITE)
-                typeface = Typeface.create(f.family, Typeface.NORMAL)
+                typeface = if (f.key == "custom") Settings.customFace else Typeface.create(f.family, Typeface.NORMAL)
                 setPadding(dp(14), dp(9), dp(14), dp(9))
                 setOnClickListener {
                     style.font = f.key
