@@ -19,7 +19,7 @@ object BlockRenderer {
     // примерная высота блока в dp при размере «средний»
     private val NOM = mapOf(
         "day" to 14f, "num" to 16f, "subject" to 34f, "time" to 26f,
-        "ring" to 54f, "next" to 18f, "list" to 60f, "hw" to 40f
+        "ring" to 54f, "next" to 18f, "list" to 60f, "hw" to 40f, "exam" to 32f
     )
 
     private fun dayText(s: Schedule.State): String {
@@ -105,6 +105,15 @@ object BlockRenderer {
                     bounds?.put(id, RectF(left, top, left + max(40f * d, min(maxW, p.measureText(t))), top + p.textSize * 1.3f))
                 }
                 "list" -> drawList(c, st, s, d, m, left, top, maxW, h, pad, own, bounds)
+                "exam" -> {
+                    val head = GlassRenderer.paint(st, d, if (own != 0) own else st.accentColor, 10f * m * d, true)
+                    c.drawText("КОНТРОЛЬНАЯ", left, top + head.textSize, head)
+                    val bp = GlassRenderer.paint(st, d, if (own != 0) own else st.textColor, 14f * m * d, true)
+                    val t = if (s.examLine.isEmpty()) "Контрольных нет" else s.examLine
+                    val by = top + head.textSize + 3f * d + bp.textSize
+                    GlassRenderer.drawFit(c, t, left, by, bp, maxW)
+                    bounds?.put(id, RectF(left, top, left + max(60f * d, min(maxW, bp.measureText(t))), by + bp.textSize * 0.3f))
+                }
                 "hw" -> {
                     val head = GlassRenderer.paint(st, d, if (own != 0) own else st.accentColor, 10f * m * d, true)
                     c.drawText("ДОМАШКА", left, top + head.textSize, head)
