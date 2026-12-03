@@ -80,7 +80,7 @@ object Reminders {
         val idx = r.afterLesson - 1
         if (idx < 0 || idx >= bells.size) return null
         val minutes = bells[idx].second
-        for (offset in 0..7) {
+        for (offset in 0..60) {
             val c = Calendar.getInstance()
             c.timeInMillis = now
             c.add(Calendar.DAY_OF_YEAR, offset)
@@ -90,7 +90,7 @@ object Reminders {
             c.set(Calendar.MILLISECOND, 0)
             val d = Schedule.dayIndex(c)
             if (c.timeInMillis > now && d <= 4 && (r.days and (1 shl d)) != 0 &&
-                Schedule.lessonsFor(ctx, d).size >= r.afterLesson
+                Schedule.lessonsOn(ctx, Schedule.toDate(c)).size >= r.afterLesson
             ) {
                 return c.timeInMillis
             }
@@ -133,13 +133,26 @@ object Reminders {
 
     fun scheduleAll(ctx: Context) {
         for (r in load(ctx)) schedule(ctx, r)
+        Evening.schedule(ctx)
     }
 
-    private fun post(ctx: Context, id: Int, title: String, text: String) {
+    /** Ставит будильник: точный, если разрешено, иначе обычный. */
+    fun arm(ctx: Context, t: Long, pi: PendingIntent) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+        try {
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
+        }
+    }
+
+    fun post(ctx: Context, id: Int, title: String, text: String) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            val ch = NotificationChannel(CHANNEL, "Напоминания на перемену", NotificationManager.IMPORTANCE_HIGH)
-            ch.description = "Сообщение, когда начинается выбранная перемена"
+            val ch = NotificationChannel(CHANNEL, "Напоминания", NotificationManager.IMPORTANCE_HIGH)
+            ch.description = "Перемены и вечерняя сводка домашки"
             nm.createNotificationChannel(ch)
         }
         val open = PendingIntent.getActivity(
@@ -167,10 +180,76 @@ object Reminders {
     }
 }
 
+/** Вечернее сообщение: домашка на ближайший учебный день. */
+object Evening {
+    const val ACTION = "com.sasha.schedule.EVENING_FIRE"
+    private const val PREFS = "evening"
+    private const val REQ = 9001
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun enabled(ctx: Context): Boolean = prefs(ctx).getBoolean("on", false)
+
+    fun minutes(ctx: Context): Int = prefs(ctx).getInt("min", 19 * 60)
+
+    fun setEnabled(ctx: Context, on: Boolean) {
+        prefs(ctx).edit().putBoolean("on", on).apply()
+        schedule(ctx)
+    }
+
+    fun setTime(ctx: Context, minutes: Int) {
+        prefs(ctx).edit().putInt("min", minutes).apply()
+        schedule(ctx)
+    }
+
+    private fun pending(ctx: Context): PendingIntent {
+        val i = Intent(ctx, ReminderReceiver::class.java)
+        i.action = ACTION
+        return PendingIntent.getBroadcast(
+            ctx, REQ, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    fun schedule(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = pending(ctx)
+        am.cancel(pi)
+        if (!enabled(ctx)) return
+        val m = minutes(ctx)
+        val c = Calendar.getInstance()
+        c.set(Calendar.HOUR_OF_DAY, m / 60)
+        c.set(Calendar.MINUTE, m % 60)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        if (c.timeInMillis <= System.currentTimeMillis()) c.add(Calendar.DAY_OF_YEAR, 1)
+        Reminders.arm(ctx, c.timeInMillis, pi)
+    }
+
+    fun fire(ctx: Context) {
+        val today = java.time.LocalDate.now()
+        for (i in 1..30) {
+            val d = today.plusDays(i.toLong())
+            if (Schedule.lessonsOn(ctx, d).isEmpty()) continue
+            val items = Homework.forDate(ctx, d)
+            if (items.isNotEmpty()) {
+                val when_ = if (i == 1) "завтра" else Schedule.WEEK_NAMES[d.dayOfWeek.value - 1].lowercase()
+                Reminders.post(
+                    ctx, 2, "Домашка на $when_",
+                    items.joinToString("\n") { it.first + ": " + it.second }
+                )
+            }
+            break
+        }
+        schedule(ctx)
+    }
+}
+
 /** Принимает срабатывание будильника, показывает уведомление и ставит следующее; после перезагрузки ставит все заново. */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Reminders.ACTION_FIRE) {
+        if (intent.action == Evening.ACTION) {
+            Evening.fire(context)
+        } else if (intent.action == Reminders.ACTION_FIRE) {
             val id = intent.getIntExtra("id", -1)
             val r = Reminders.load(context).firstOrNull { it.id == id }
             if (r != null && r.enabled) {
