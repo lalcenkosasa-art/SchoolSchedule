@@ -295,9 +295,26 @@ super.onBackPressed()
 private fun recognize(bmp: Bitmap) {
 showNote("Читаю фото…")
 val rec = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+val enh: Bitmap? = try { enhance(bmp) } catch (e: Throwable) { null }
 rec.process(InputImage.fromBitmap(bmp, 0))
-.addOnSuccessListener { t ->
-val text = t.text.trim()
+.addOnSuccessListener { t1 ->
+val a = t1.text.trim()
+if (enh == null) {
+finishOcr(a)
+} else {
+rec.process(InputImage.fromBitmap(enh, 0))
+.addOnSuccessListener { t2 ->
+val b = t2.text.trim()
+finishOcr(if (mathScore(b) > mathScore(a)) b else a)
+}
+.addOnFailureListener { finishOcr(a) }
+}
+}
+.addOnFailureListener {
+showNote("Не получилось прочитать фото. Впиши пример руками.")
+}
+}
+private fun finishOcr(text: String) {
 if (text.isEmpty()) {
 showNote("На фото не нашёл текста. Попробуй сфотографировать ближе и ровнее или впиши пример руками.")
 } else {
@@ -305,14 +322,69 @@ input.setText(cleanOcr(text))
 showNote("Распознано. Проверь пример в поле выше (если что-то прочиталось не так — поправь) и нажми «Решить».")
 }
 }
-.addOnFailureListener {
-showNote("Не получилось прочитать фото. Впиши пример руками.")
+/** Чем больше цифр и знаков действий и меньше случайных букв, тем больше похоже на пример. */
+private fun mathScore(s: String): Int {
+var sc = 0
+for (c in s) {
+if (c in "0123456789+-*/=()^<>×÷−") sc += 2
+else if (c.isLetter()) sc -= 1
 }
+return sc
+}
+/** Серое изображение с локальной бинаризацией: тёмные штрихи на белом, тени и неровный свет убираются. */
+private fun enhance(src: Bitmap): Bitmap {
+var b = src
+val side = maxOf(b.width, b.height)
+if (side < 1000) {
+val k = 1400f / side
+b = Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true)
+} else if (b.width.toLong() * b.height > 3_000_000L) {
+val k = Math.sqrt(3_000_000.0 / (b.width.toDouble() * b.height)).toFloat()
+b = Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true)
+}
+val w = b.width
+val h = b.height
+val px = IntArray(w * h)
+b.getPixels(px, 0, w, 0, 0, w, h)
+val gray = IntArray(w * h)
+for (i in px.indices) {
+val c = px[i]
+gray[i] = (((c shr 16) and 255) * 3 + ((c shr 8) and 255) * 6 + (c and 255)) / 10
+}
+val stride = w + 1
+val integral = LongArray(stride * (h + 1))
+for (y in 1..h) {
+var row = 0L
+for (x in 1..w) {
+row += gray[(y - 1) * w + x - 1]
+integral[y * stride + x] = integral[(y - 1) * stride + x] + row
+}
+}
+val r = maxOf(8, minOf(w, h) / 16)
+val out = IntArray(w * h)
+for (y in 0 until h) {
+val y0 = maxOf(0, y - r)
+val y1 = minOf(h - 1, y + r)
+for (x in 0 until w) {
+val x0 = maxOf(0, x - r)
+val x1 = minOf(w - 1, x + r)
+val area = (x1 - x0 + 1) * (y1 - y0 + 1)
+val sum = integral[(y1 + 1) * stride + x1 + 1] - integral[y0 * stride + x1 + 1] -
+integral[(y1 + 1) * stride + x0] + integral[y0 * stride + x0]
+val mean = sum.toDouble() / area
+out[y * w + x] = if (gray[y * w + x] < mean * 0.88) -16777216 else -1
+}
+}
+val res = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+res.setPixels(out, 0, w, 0, 0, w, h)
+return res
 }
 /** Типичные ошибки распознавания в примерах. */
 private fun cleanOcr(s: String): String =
 s.replace('×', '*').replace('·', '*').replace('÷', '/').replace('—', '-').replace('–', '-')
 .replace('−', '-').replace('Х', 'x').replace('х', 'x')
+.replace(Regex("(?<=\\d)[Oо](?=\\d)"), "0")
+.replace(Regex("(?<=\\d)[lI|](?=\\d)"), "1")
 // ---------- решение ----------
 private fun showNote(msg: String) {
 resultBox.removeAllViews()
