@@ -25,6 +25,7 @@ if ((r = comb(s)) != null) return r;
 if ((r = prog(s, low)) != null) return r;
 if ((r = react(s)) != null) return r;
 if ((r = moles(s, low)) != null) return r;
+if ((r = Physics.solve(s, low)) != null) return r;
 if ((r = physWords(s, low)) != null) return r;
 } catch (RuntimeException e) {
 return null;
