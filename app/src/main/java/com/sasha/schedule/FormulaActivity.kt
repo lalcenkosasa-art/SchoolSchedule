@@ -58,6 +58,9 @@ private val chips = LinkedHashMap<String, TextView>()
 private val unitViews = LinkedHashMap<String, TextView>()
 private val unitPick = HashMap<String, Int>()
 private var resultBox: LinearLayout? = null
+private val prefs by lazy { getSharedPreferences("solver", Context.MODE_PRIVATE) }
+private var gTen = true
+private var decimals = 2
 private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 private fun lp(top: Int = 0) =
 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -95,6 +98,9 @@ setOnClickListener { onClick() }
 override fun onCreate(savedInstanceState: Bundle?) {
 super.onCreate(savedInstanceState)
 style = Settings.load(this)
+gTen = prefs.getBoolean("g10", true)
+decimals = prefs.getInt("dec", 2)
+Physics.setG(if (gTen) "10" else "9.8")
 val soft = Color.argb(190, 255, 255, 255)
 val root = FrameLayout(this)
 root.addView(BackdropView(this) { style }, FrameLayout.LayoutParams(-1, -1))
@@ -115,6 +121,7 @@ col.addView(
 label("Найди формулу, отметь, что нужно найти, и впиши известные величины.", 14f, soft),
 lp(6)
 )
+col.addView(settingsCard(), lp(14))
 searchBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 search = EditText(this).apply {
 hint = "Поиск: «сила», «F», «m·a», «давление»…"
@@ -140,6 +147,48 @@ visibility = View.GONE
 }
 col.addView(formBox, lp(14))
 fillList("")
+}
+private fun chipRowView(title: String, options: List<String>, selected: () -> Int, onPick: (Int) -> Unit): View {
+val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+wrap.addView(label(title, 13f, Color.argb(190, 255, 255, 255)), lp())
+val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+val views = ArrayList<TextView>()
+fun paint() {
+for ((i, tv) in views.withIndex()) tv.background = GradientDrawable().apply {
+setColor(if (i == selected()) Color.argb(150, 60, 200, 110) else Color.argb(40, 255, 255, 255))
+cornerRadius = dp(14).toFloat()
+}
+}
+for ((i, o) in options.withIndex()) {
+val tv = TextView(this).apply {
+text = o
+textSize = 13f
+setTextColor(Color.WHITE)
+setPadding(dp(12), dp(7), dp(12), dp(7))
+isClickable = true
+setOnClickListener { onPick(i); paint() }
+}
+views.add(tv)
+row.addView(tv, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+}
+paint()
+wrap.addView(row, lp(4))
+return wrap
+}
+private fun settingsCard(): View {
+val c = card()
+c.addView(chipRowView("Ускорение свободного падения g", listOf("g = 10", "g = 9,8"), { if (gTen) 0 else 1 }) { i ->
+gTen = i == 0
+prefs.edit().putBoolean("g10", gTen).apply()
+Physics.setG(if (gTen) "10" else "9.8")
+fields["g"]?.setText(if (gTen) "10" else "9.8")
+}, lp())
+val decs = listOf(-1, 0, 1, 2, 3)
+c.addView(chipRowView("Округление ответа (знаков после запятой)", listOf("как есть", "0", "1", "2", "3"), { decs.indexOf(decimals).coerceAtLeast(0) }) { i ->
+decimals = decs[i]
+prefs.edit().putInt("dec", decimals).apply()
+}, lp(10))
+return c
 }
 private fun goBack() {
 if (current != null) {
@@ -235,7 +284,7 @@ keyListener = DigitsKeyListener.getInstance("0123456789.,-eE")
 setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED)
 setPadding(dp(12), dp(9), dp(12), dp(9))
 background = glass(12, 28)
-if (v[3].isNotEmpty()) setText(v[3])
+if (v[3].isNotEmpty()) setText(if (sym == "g") (if (gTen) "10" else "9.8") else v[3])
 }
 fields[sym] = et
 row.addView(et, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -338,7 +387,7 @@ showResult(Result.err("Впиши числа для: " + missing.joinToString(",
 return
 }
 try {
-val r = Physics.solveFormula(info.index, target, vals)
+val r = Physics.solveFormula(info.index, target, vals, decimals)
 if (!r.error) r.steps.addAll(0, notes)
 showResult(r)
 } catch (e: Exception) {
