@@ -128,6 +128,7 @@ col.addView(chipRowView("Предмет", listOf("Физика", "Геометр
 subject = listOf("Физика", "Геометрия", "Химия")[i]
 fillList(search.text.toString())
 }, lp(14))
+col.addView(button("📖 Подсказки: обозначения, sin cos tg ctg, формулы", Color.argb(90, 255, 255, 255)) { startActivity(android.content.Intent(this, HintsActivity::class.java).putExtra("group", subject)) }, lp(10))
 col.addView(settingsCard(), lp(14))
 searchBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 search = EditText(this).apply {
