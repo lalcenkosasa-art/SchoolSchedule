@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 public final class Misc {
 private Misc() {
 }
-static final int FL = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS;
+static final int FL = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
 static final String NUM = "(-?\\d+(?:[.,]\\d+)?)";
 static Pattern re(String p) {
 return Pattern.compile(p, FL);
