@@ -134,14 +134,21 @@ vars.addAll(Node.vars(lhs));
 vars.addAll(Node.vars(rhs));
 if (vars.contains("Π")) defaults.put("Π", Frac.parse("3.14159265358979"));
 if (!row[2].isEmpty()) {
-for (String d : row[2].split(",")) {
+for (String d : row[2].replace("g=9.8", "g=" + gStr).split(",")) {
 String[] kv = d.split("=");
 defaults.put(kv[0], number(kv[1], null, null));
 }
 }
 }
 }
-private static List<F> formulas;
+static String gStr = "9.8";
+    static synchronized void setG(String g) {
+        if (!g.equals(gStr)) {
+            gStr = g;
+            formulas = null;
+        }
+    }
+    private static List<F> formulas;
 private static synchronized List<F> all() {
 if (formulas == null) {
 List<F> list = new ArrayList<>();
@@ -460,6 +467,9 @@ return nr.ans("не хватает данных — допиши недоста�
 
     /** Решить выбранную формулу относительно target; vals — числа в СИ (строки). */
     static Result solveFormula(int index, String target, Map<String, String> vals) {
+        return solveFormula(index, target, vals, -1);
+    }
+    static Result solveFormula(int index, String target, Map<String, String> vals, int decimals) {
         F f = all().get(index);
         Map<String, Frac> env = new LinkedHashMap<>();
         Pattern np = Pattern.compile("^\\s*" + NUMRE + "\\s*$");
@@ -473,6 +483,14 @@ return nr.ans("не хватает данных — допиши недоста�
         if (s == null) return Result.err("С этими числами решения нет (проверь, что заполнены все остальные величины).");
         Result r = s.steps;
         String vt = valueText(s);
+        if (decimals >= 0 && Double.isFinite(s.val) && Math.abs(s.val) >= 1e-3 && Math.abs(s.val) < 1e7) {
+            java.math.BigDecimal bd = new java.math.BigDecimal(s.val).setScale(decimals, java.math.RoundingMode.HALF_UP);
+            String rt = bd.signum() == 0 ? "0" : bd.stripTrailingZeros().toPlainString().replace('.', ',');
+            if (!rt.equals(vt.replace('.', ','))) {
+                r.step("Округляем ответ до " + (decimals == 0 ? "целых" : decimals + " знаков после запятой"));
+                vt = "≈ " + rt;
+            }
+        }
         return r.ans(target + (vt.startsWith("≈") ? " " : " = ") + vt + unitOf(f, target) + s.note);
     }
     static List<String> catalog() {
