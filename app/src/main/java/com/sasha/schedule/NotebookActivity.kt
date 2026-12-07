@@ -1,0 +1,355 @@
+package com.sasha.schedule
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+class NotebookData(val task: String, val dado: List<String>, val si: List<String>, val find: String, val steps: List<String>, val answer: String, val fig: String) {
+fun plain(): String {
+val sb = StringBuilder()
+if (task.isNotEmpty()) sb.append(task).append("\n\n")
+sb.append("Дано:\n")
+for (i in dado.indices) {
+sb.append(dado[i])
+val q = si.getOrElse(i) { "" }
+if (q.isNotEmpty()) sb.append("   СИ: ").append(q)
+sb.append("\n")
+}
+sb.append("Найти: ").append(find).append("\n\nРешение:\n")
+for (s in steps) sb.append(s).append("\n")
+sb.append("\nОтвет: ").append(answer)
+return sb.toString()
+}
+}
+class NotebookPage(private val d: NotebookData, private val width: Int) {
+private val s = width / 1080f
+private val ink = Color.rgb(45, 55, 190)
+private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
+private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 5f * s; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+private val thin = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = 2f * s }
+private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.FILL }
+private val x1 = 330f * s
+private val x2 = 570f * s
+private val figH = if (d.fig.isEmpty()) 0f else 340f * s
+private val taskL: StaticLayout? = if (d.task.isEmpty()) null else lay(d.task, 26f, (width - 70f * s).toInt(), false)
+private val top = if (taskL == null) 40f * s else 30f * s + taskL.height + 24f * s
+private val rowsY = top + 110f * s
+private val rowStep = 64f * s
+private val lineY = rowsY + d.dado.size * rowStep + 10f * s
+private val findY = lineY + 25f * s
+private val rw = (width - x2 - 40f * s).toInt()
+private val stepL = d.steps.map { lay(it, 36f, rw, false) }
+private val ansL = lay("Ответ: " + d.answer, 40f, rw - (30f * s).toInt(), true)
+private val rightY = top + 100f * s
+private val stepsY = rightY + figH + 20f * s
+private val ansY = stepsY + stepL.sumOf { it.height + (18f * s).toInt() } + 20f * s
+val height: Int = maxOf(maxOf(findY + 80f * s, ansY + ansL.height + 50f * s) + 50f * s, 900f * s).toInt()
+private fun lay(t: String, size: Float, w: Int, bold: Boolean): StaticLayout {
+val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
+p.color = ink
+p.textSize = size * s
+p.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+return StaticLayout.Builder.obtain(t, 0, t.length, p, maxOf(w, 50)).setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
+}
+private fun txt(c: Canvas, t: String, x: Float, y: Float, size: Float, bold: Boolean = false, maxW: Float = 0f) {
+tp.color = ink
+tp.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+var sz = size * s
+tp.textSize = sz
+if (maxW > 0f) while (tp.measureText(t) > maxW && sz > 16f * s) { sz -= 1f * s; tp.textSize = sz }
+c.drawText(t, x, y + sz, tp)
+}
+fun draw(c: Canvas) {
+c.drawColor(Color.rgb(252, 252, 248))
+val g = Paint().apply { color = Color.rgb(200, 215, 235); strokeWidth = 1f }
+var k = 0f
+while (k < width) { c.drawLine(k, 0f, k, height.toFloat(), g); k += 40f * s }
+k = 0f
+while (k < height) { c.drawLine(0f, k, width.toFloat(), k, g); k += 40f * s }
+c.drawLine(20f * s, 0f, 20f * s, height.toFloat(), Paint().apply { color = Color.rgb(230, 120, 120); strokeWidth = 3f * s })
+if (taskL != null) { c.save(); c.translate(50f * s, 30f * s); taskL.draw(c); c.restore() }
+c.drawLine(x1, top, x1, height - 20f * s, pen)
+c.drawLine(x2, top, x2, height - 20f * s, pen)
+txt(c, "Дано:", 60f * s, top + 10f * s, 44f, true)
+txt(c, "СИ", x1 + 60f * s, top + 10f * s, 44f, true)
+txt(c, "Решение:", x2 + 30f * s, top + 10f * s, 44f, true)
+for (i in d.dado.indices) {
+val y = rowsY + i * rowStep
+txt(c, d.dado[i], 40f * s, y, 36f, false, x1 - 55f * s)
+val q = d.si.getOrElse(i) { "" }
+if (q.isNotEmpty()) txt(c, q, x1 + 22f * s, y, 36f, false, x2 - x1 - 40f * s)
+}
+c.drawLine(10f * s, lineY, x1 + 35f * s, lineY, pen)
+txt(c, d.find, 50f * s, findY, 42f, true, x1 - 60f * s)
+if (d.fig.isNotEmpty()) figure(c, d.fig, x2 + 20f * s + (width - x2 - 40f * s) / 2f, rightY + figH * 0.62f)
+var y = stepsY
+for (l in stepL) {
+c.save(); c.translate(x2 + 30f * s, y); l.draw(c); c.restore()
+y += l.height + 18f * s
+}
+c.drawRoundRect(x2 + 15f * s, ansY - 12f * s, width - 25f * s, ansY + ansL.height + 14f * s, 12f * s, 12f * s, pen)
+c.save(); c.translate(x2 + 30f * s, ansY); ansL.draw(c); c.restore()
+}
+fun render(): Bitmap {
+val b = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+draw(Canvas(b))
+return b
+}
+private fun arrow(c: Canvas, ax: Float, ay: Float, bx: Float, by: Float) {
+c.drawLine(ax, ay, bx, by, pen)
+val a = Math.atan2((by - ay).toDouble(), (bx - ax).toDouble())
+val h = 24f * s
+val p = Path()
+p.moveTo(bx, by)
+p.lineTo(bx - h * Math.cos(a - 0.4).toFloat(), by - h * Math.sin(a - 0.4).toFloat())
+p.lineTo(bx - h * Math.cos(a + 0.4).toFloat(), by - h * Math.sin(a + 0.4).toFloat())
+p.close()
+c.drawPath(p, fill)
+}
+private fun ground(c: Canvas, x: Float, y: Float, w: Float) {
+c.drawLine(x, y, x + w, y, pen)
+var k = 0f
+while (k < w) { c.drawLine(x + k, y, x + k - 14f * s, y + 14f * s, thin); k += 26f * s }
+}
+private fun block(c: Canvas, cx: Float, bottom: Float, w: Float, h: Float) {
+c.drawRect(cx - w / 2, bottom - h, cx + w / 2, bottom, pen)
+}
+private fun res(c: Canvas, x: Float, y: Float, horizontal: Boolean) {
+if (horizontal) c.drawRect(x - 45f * s, y - 18f * s, x + 45f * s, y + 18f * s, pen) else c.drawRect(x - 18f * s, y - 40f * s, x + 18f * s, y + 40f * s, pen)
+}
+private fun battery(c: Canvas, x: Float, y: Float) {
+c.drawLine(x - 30f * s, y - 12f * s, x + 30f * s, y - 12f * s, thin)
+c.drawLine(x - 16f * s, y + 8f * s, x + 16f * s, y + 8f * s, pen)
+}
+private fun figure(c: Canvas, kind: String, cx: Float, gy: Float) {
+when (kind) {
+"grav" -> {
+ground(c, cx - 190f * s, gy, 380f * s)
+block(c, cx, gy, 110f * s, 100f * s)
+c.drawCircle(cx, gy - 50f * s, 5f * s, fill)
+arrow(c, cx, gy - 50f * s, cx, gy + 125f * s)
+txt(c, "Fтяж", cx + 22f * s, gy + 45f * s, 30f)
+txt(c, "m", cx - 110f * s, gy - 100f * s, 34f)
+}
+"fric" -> {
+ground(c, cx - 200f * s, gy, 400f * s)
+block(c, cx, gy, 110f * s, 100f * s)
+arrow(c, cx + 55f * s, gy - 60f * s, cx + 190f * s, gy - 60f * s)
+txt(c, "F", cx + 130f * s, gy - 110f * s, 30f)
+arrow(c, cx - 55f * s, gy - 12f * s, cx - 170f * s, gy - 12f * s)
+txt(c, "Fтр", cx - 190f * s, gy - 70f * s, 30f)
+}
+"hook" -> {
+val wx = cx - 200f * s
+c.drawLine(wx, gy - 120f * s, wx, gy, pen)
+var k = 0f
+while (k < 120f * s) { c.drawLine(wx, gy - k, wx - 14f * s, gy - k - 14f * s, thin); k += 26f * s }
+ground(c, wx, gy, 400f * s)
+val p = Path()
+var px = wx
+val sy = gy - 50f * s
+p.moveTo(px, sy)
+for (i in 0 until 8) { px += 16f * s; p.lineTo(px, if (i % 2 == 0) sy - 22f * s else sy + 22f * s) }
+p.lineTo(px + 16f * s, sy)
+c.drawPath(p, pen)
+block(c, px + 16f * s + 55f * s, gy, 110f * s, 100f * s)
+arrow(c, px + 16f * s, gy + 50f * s, wx + 30f * s, gy + 50f * s)
+txt(c, "Fупр", wx + 70f * s, gy + 55f * s, 30f)
+}
+"arch" -> {
+c.drawLine(cx - 170f * s, gy - 150f * s, cx - 170f * s, gy + 110f * s, pen)
+c.drawLine(cx - 170f * s, gy + 110f * s, cx + 170f * s, gy + 110f * s, pen)
+c.drawLine(cx + 170f * s, gy + 110f * s, cx + 170f * s, gy - 150f * s, pen)
+c.drawLine(cx - 170f * s, gy - 130f * s, cx + 170f * s, gy - 130f * s, thin)
+block(c, cx, gy + 30f * s, 90f * s, 80f * s)
+arrow(c, cx, gy - 50f * s, cx, gy - 120f * s)
+txt(c, "FА", cx + 20f * s, gy - 125f * s, 30f)
+arrow(c, cx, gy - 10f * s, cx, gy + 100f * s)
+txt(c, "Fтяж", cx + 20f * s, gy + 55f * s, 28f)
+}
+"lever" -> {
+c.drawLine(cx - 200f * s, gy - 60f * s, cx + 200f * s, gy - 60f * s, pen)
+val p = Path()
+p.moveTo(cx, gy - 60f * s); p.lineTo(cx - 32f * s, gy); p.lineTo(cx + 32f * s, gy); p.close()
+c.drawPath(p, pen)
+arrow(c, cx - 160f * s, gy - 60f * s, cx - 160f * s, gy + 40f * s)
+txt(c, "F", cx - 150f * s, gy - 25f * s, 30f)
+arrow(c, cx + 110f * s, gy - 60f * s, cx + 110f * s, gy + 40f * s)
+txt(c, "P", cx + 120f * s, gy - 25f * s, 30f)
+txt(c, "l", cx - 85f * s, gy - 120f * s, 30f)
+txt(c, "L", cx + 50f * s, gy - 120f * s, 30f)
+}
+"force" -> {
+ground(c, cx - 200f * s, gy, 400f * s)
+block(c, cx, gy, 110f * s, 100f * s)
+arrow(c, cx + 55f * s, gy - 50f * s, cx + 190f * s, gy - 50f * s)
+txt(c, "F", cx + 130f * s, gy - 100f * s, 30f)
+arrow(c, cx - 50f * s, gy - 140f * s, cx + 60f * s, gy - 140f * s)
+txt(c, "a", cx - 5f * s, gy - 190f * s, 30f)
+}
+"press" -> {
+ground(c, cx - 190f * s, gy, 380f * s)
+block(c, cx, gy, 130f * s, 90f * s)
+arrow(c, cx, gy - 200f * s, cx, gy - 95f * s)
+txt(c, "F", cx + 20f * s, gy - 190f * s, 30f)
+txt(c, "S", cx - 6f * s, gy + 22f * s, 30f)
+}
+"ohm", "series", "parallel" -> {
+val l = cx - 170f * s
+val r = cx + 170f * s
+val t = gy - 150f * s
+val b = gy + 50f * s
+val m = (t + b) / 2
+c.drawLine(l, t, l, m - 12f * s, pen)
+c.drawLine(l, m + 8f * s, l, b, pen)
+battery(c, l, m)
+txt(c, "U", l - 60f * s, m - 20f, 30f)
+c.drawLine(l, b, r, b, pen)
+arrow(c, cx - 50f * s, b, cx + 50f * s, b)
+txt(c, "I", cx, b + 10f * s, 30f)
+when (kind) {
+"ohm" -> {
+c.drawLine(l, t, cx - 45f * s, t, pen); res(c, cx, t, true); c.drawLine(cx + 45f * s, t, r, t, pen)
+c.drawLine(r, t, r, b, pen)
+txt(c, "R", cx - 8f * s, t - 60f * s, 30f)
+}
+"series" -> {
+c.drawLine(l, t, cx - 125f * s, t, pen); res(c, cx - 80f * s, t, true); c.drawLine(cx - 35f * s, t, cx + 35f * s, t, pen)
+res(c, cx + 80f * s, t, true); c.drawLine(cx + 125f * s, t, r, t, pen)
+c.drawLine(r, t, r, b, pen)
+txt(c, "R₁", cx - 100f * s, t - 60f * s, 28f)
+txt(c, "R₂", cx + 60f * s, t - 60f * s, 28f)
+}
+else -> {
+val a1 = cx - 40f * s
+val a2 = cx + 100f * s
+c.drawLine(l, t, a2, t, pen)
+for (xx in listOf(a1, a2)) {
+c.drawLine(xx, t, xx, m - 40f * s, pen); res(c, xx, m, false); c.drawLine(xx, m + 40f * s, xx, b, pen)
+}
+c.drawLine(a2, b, r, b, thin)
+txt(c, "R₁", a1 + 28f * s, m - 18f * s, 28f)
+txt(c, "R₂", a2 + 28f * s, m - 18f * s, 28f)
+}
+}
+}
+"guni" -> {
+val ox = cx - 170f * s
+val oy = gy + 80f * s
+arrow(c, ox, oy, ox + 350f * s, oy)
+arrow(c, ox, oy, ox, oy - 250f * s)
+txt(c, "t", ox + 340f * s, oy + 8f * s, 30f)
+txt(c, "s", ox + 14f * s, oy - 255f * s, 30f)
+c.drawLine(ox, oy, ox + 300f * s, oy - 200f * s, pen)
+}
+"gacc" -> {
+val ox = cx - 170f * s
+val oy = gy + 80f * s
+arrow(c, ox, oy, ox + 350f * s, oy)
+arrow(c, ox, oy, ox, oy - 250f * s)
+txt(c, "t", ox + 340f * s, oy + 8f * s, 30f)
+txt(c, "v", ox + 14f * s, oy - 255f * s, 30f)
+c.drawLine(ox, oy - 70f * s, ox + 300f * s, oy - 220f * s, pen)
+txt(c, "u", ox - 34f * s, oy - 90f * s, 28f)
+}
+"fall" -> {
+c.drawCircle(cx, gy - 190f * s, 22f * s, pen)
+arrow(c, cx, gy - 160f * s, cx, gy + 60f * s)
+txt(c, "g", cx + 20f * s, gy - 80f * s, 30f)
+ground(c, cx - 120f * s, gy + 70f * s, 240f * s)
+c.drawLine(cx - 70f * s, gy - 190f * s, cx - 70f * s, gy + 70f * s, thin)
+txt(c, "h", cx - 105f * s, gy - 60f * s, 30f)
+}
+}
+}
+}
+class NotebookView(ctx: Context, private val data: NotebookData) : View(ctx) {
+private var page: NotebookPage? = null
+override fun onMeasure(w: Int, h: Int) {
+val width = MeasureSpec.getSize(w)
+val p = NotebookPage(data, width)
+page = p
+setMeasuredDimension(width, p.height)
+}
+override fun onDraw(c: Canvas) { page?.draw(c) }
+}
+class NotebookActivity : Activity() {
+private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+private fun btn(text: String, onClick: () -> Unit) = TextView(this).apply {
+this.text = text
+textSize = 14f
+setTextColor(Color.WHITE)
+setTypeface(typeface, Typeface.BOLD)
+gravity = Gravity.CENTER
+setPadding(dp(8), dp(12), dp(8), dp(12))
+background = GradientDrawable().apply { setColor(Color.argb(110, 255, 255, 255)); cornerRadius = dp(14).toFloat() }
+isClickable = true
+setOnClickListener { onClick() }
+}
+override fun onCreate(savedInstanceState: Bundle?) {
+super.onCreate(savedInstanceState)
+val i = intent
+val data = NotebookData(
+i.getStringExtra("task") ?: "",
+i.getStringArrayListExtra("dado") ?: arrayListOf(),
+i.getStringArrayListExtra("si") ?: arrayListOf(),
+i.getStringExtra("find") ?: "",
+i.getStringArrayListExtra("steps") ?: arrayListOf(),
+i.getStringExtra("answer") ?: "",
+i.getStringExtra("fig") ?: ""
+)
+val root = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+setBackgroundColor(Color.rgb(28, 30, 44))
+setPadding(dp(10), dp(26), dp(10), dp(10))
+}
+val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+val lpb = { LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) } }
+bar.addView(btn("← Назад") { finish() }, lpb())
+bar.addView(btn("💾 В галерею") { save(data) }, lpb())
+bar.addView(btn("Копировать") {
+val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+cm.setPrimaryClip(ClipData.newPlainText("solution", data.plain()))
+Toast.makeText(this, "Скопировано", Toast.LENGTH_SHORT).show()
+}, lpb())
+root.addView(bar, LinearLayout.LayoutParams(-1, -2))
+val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+scroll.addView(NotebookView(this, data))
+root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) })
+setContentView(root)
+}
+private fun save(data: NotebookData) {
+try {
+val bmp = NotebookPage(data, 1080).render()
+val v = ContentValues()
+v.put(MediaStore.Images.Media.DISPLAY_NAME, "zadacha_" + System.currentTimeMillis() + ".png")
+v.put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+if (Build.VERSION.SDK_INT >= 29) v.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Решебник")
+val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
+if (uri == null) throw RuntimeException("нет доступа")
+contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+Toast.makeText(this, "Сохранено в галерею (Решебник)", Toast.LENGTH_LONG).show()
+} catch (e: Exception) {
+Toast.makeText(this, "Не получилось сохранить: " + (e.message ?: "ошибка") + ". Скопируй текстом.", Toast.LENGTH_LONG).show()
+}
+}
+}
