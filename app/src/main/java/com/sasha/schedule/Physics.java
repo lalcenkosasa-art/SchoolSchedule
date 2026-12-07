@@ -208,6 +208,7 @@ usedDef.add(v);
 }
 r.step("Формула — " + f.name.substring(0, f.name.indexOf(':')) + ": " + Node.str(f.lhs) + " = " + Node.str(f.rhs));
 Node l = f.lhs, rr = f.rhs, dl = f.lhs, dr = f.rhs;
+        Map<String, Node> shownMap = new HashMap<>();
 for (Map.Entry<String, Frac> e : use.entrySet()) {
 if (e.getKey().equals(target) || !f.vars.contains(e.getKey())) continue;
 l = Node.subst(l, e.getKey(), Node.num(e.getValue()));
@@ -215,10 +216,38 @@ rr = Node.subst(rr, e.getKey(), Node.num(e.getValue()));
 double dv = e.getValue().toDouble();
 Node shown = Node.var(usedDef.contains(e.getKey()) ? constText(f, e.getKey())
 : (Math.abs(dv) != 0 && (Math.abs(dv) < 1e-3 || Math.abs(dv) >= 1e7) ? sciFmt(dv) : Misc.plain(e.getValue())));
-dl = Node.subst(dl, e.getKey(), shown);
+shownMap.put(e.getKey(), shown);
+            dl = Node.subst(dl, e.getKey(), shown);
 dr = Node.subst(dr, e.getKey(), shown);
 }
-r.step("Подставляем числа: " + Node.str(dl) + " = " + Node.str(dr));
+Node iso = (f.lhs.t == Node.VAR && f.lhs.s.equals(target)) ? null : isolate(f, target);
+        if (iso != null) {
+            Node isoShow = iso, isoSub = iso;
+            for (Map.Entry<String, Frac> e : use.entrySet()) {
+                if (e.getKey().equals(target) || !f.vars.contains(e.getKey())) continue;
+                isoSub = Node.subst(isoSub, e.getKey(), Node.num(e.getValue()));
+                isoShow = Node.subst(isoShow, e.getKey(), shownMap.get(e.getKey()));
+            }
+            Node.V ev = null;
+            try {
+                ev = Node.eval(isoSub, null);
+            } catch (RuntimeException ex) {
+                ev = null;
+            }
+            if (ev != null && Double.isFinite(ev.dbl())) {
+                r.step("Выражаем " + target + ": " + target + " = " + Node.str(iso).replace('Π', 'π'));
+                r.step("Подставляем числа: " + target + " = " + Node.str(isoShow).replace('Π', 'π'));
+                if (!usedDef.isEmpty()) {
+                    StringBuilder nb = new StringBuilder();
+                    for (String uv : usedDef) if (!uv.equals("Π")) nb.append(nb.length() > 0 ? ", " : "").append(uv).append(" = ").append(constText(f, uv));
+                    if (nb.length() > 0) sol.note = " (" + nb + ")";
+                }
+                sol.exact = ev.exact() ? ev.f : null;
+                sol.val = ev.dbl();
+                return sol;
+            }
+        }
+        r.step("Подставляем числа: " + Node.str(dl) + " = " + Node.str(dr));
 if (!usedDef.isEmpty()) {
 StringBuilder sb = new StringBuilder();
 for (String v : usedDef) if (!v.equals("Π")) sb.append(sb.length() > 0 ? ", " : "").append(v).append(" = ").append(constText(f, v));
@@ -466,6 +495,49 @@ return nr.ans("не хватает данных — допиши недоста�
     }
 
     /** Решить выбранную формулу относительно target; vals — числа в СИ (строки). */
+    private static int occ(Node n, String v) {
+        if (n == null) return 0;
+        if (n.t == Node.VAR) return n.s.equals(v) ? 1 : 0;
+        return occ(n.a, v) + occ(n.b, v);
+    }
+    static Node isolate(F f, String target) {
+        if (occ(f.lhs, target) + occ(f.rhs, target) != 1) return null;
+        boolean left = occ(f.lhs, target) == 1;
+        Node x = left ? f.lhs : f.rhs;
+        Node y = left ? f.rhs : f.lhs;
+        for (int guard = 0; guard < 20; guard++) {
+            if (x.t == Node.VAR) return x.s.equals(target) ? y : null;
+            boolean inA = occ(x.a, target) > 0;
+            switch (x.t) {
+                case Node.ADD:
+                    y = Node.bin(Node.SUB, y, inA ? x.b : x.a);
+                    x = inA ? x.a : x.b;
+                    break;
+                case Node.SUB:
+                    if (inA) { y = Node.bin(Node.ADD, y, x.b); x = x.a; } else { y = Node.bin(Node.SUB, x.a, y); x = x.b; }
+                    break;
+                case Node.MUL:
+                    y = Node.bin(Node.DIV, y, inA ? x.b : x.a);
+                    x = inA ? x.a : x.b;
+                    break;
+                case Node.DIV:
+                    if (inA) { y = Node.bin(Node.MUL, y, x.b); x = x.a; } else { y = Node.bin(Node.DIV, x.a, y); x = x.b; }
+                    break;
+                case Node.POW:
+                    if (!inA || x.b.t != Node.NUM || !x.b.v.isInt() || x.b.v.n.intValue() != 2) return null;
+                    y = Node.fun("sqrt", y, null);
+                    x = x.a;
+                    break;
+                case Node.NEG:
+                    y = Node.neg(y);
+                    x = x.a;
+                    break;
+                default:
+                    return null;
+            }
+        }
+        return null;
+    }
     static Result solveFormula(int index, String target, Map<String, String> vals) {
         return solveFormula(index, target, vals, -1);
     }
@@ -486,7 +558,9 @@ return nr.ans("не хватает данных — допиши недоста�
         if (decimals >= 0 && Double.isFinite(s.val) && Math.abs(s.val) >= 1e-3 && Math.abs(s.val) < 1e7) {
             java.math.BigDecimal bd = new java.math.BigDecimal(s.val).setScale(decimals, java.math.RoundingMode.HALF_UP);
             String rt = bd.signum() == 0 ? "0" : bd.stripTrailingZeros().toPlainString().replace('.', ',');
-            if (!rt.equals(vt.replace('.', ','))) {
+            if (Math.abs(bd.doubleValue() - s.val) <= 1e-9 * Math.max(1.0, Math.abs(s.val))) {
+                vt = rt;
+            } else {
                 r.step("Округляем ответ до " + (decimals == 0 ? "целых" : decimals + " знаков после запятой"));
                 vt = "≈ " + rt;
             }
