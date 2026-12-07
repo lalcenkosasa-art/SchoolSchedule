@@ -23,6 +23,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.graphics.Matrix
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.MotionEvent
 import android.media.ExifInterface
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -36,6 +40,7 @@ private lateinit var input: EditText
 private lateinit var resultBox: LinearLayout
 private lateinit var style: Style
 private var token = 0
+private lateinit var rootView: FrameLayout
 private var lastOffline = ""
 private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 private fun lp(top: Int = 0) =
@@ -77,6 +82,7 @@ style = Settings.load(this)
 val soft = Color.argb(190, 255, 255, 255)
 val accent = Color.argb(110, 255, 255, 255)
 val root = FrameLayout(this)
+rootView = root
 root.addView(BackdropView(this) { style }, FrameLayout.LayoutParams(-1, -1))
 val col = LinearLayout(this).apply {
 orientation = LinearLayout.VERTICAL
@@ -166,7 +172,7 @@ if (bmp == null) {
 Toast.makeText(this, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
 return
 }
-recognize(bmp)
+showCrop(bmp)
 }
 private fun decode(uri: Uri): Bitmap? {
 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -193,6 +199,48 @@ ExifInterface.ORIENTATION_NORMAL
 }
 private fun open(uri: Uri) =
 if (uri.scheme == "file") File(uri.path!!).inputStream() else contentResolver.openInputStream(uri)
+private var cropLayer: View? = null
+/** Показывает фото с рамкой: обведи один пример и нажми «Распознать». */
+private fun showCrop(bmp: Bitmap) {
+cropLayer?.let { rootView.removeView(it) }
+val layer = FrameLayout(this)
+layer.setBackgroundColor(Color.BLACK)
+val cv = CropView(this, bmp)
+layer.addView(cv, FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = dp(150) })
+layer.addView(
+label("Обведи рамкой один пример (тяни за углы или двигай рамку)", 14f, Color.WHITE).apply {
+gravity = Gravity.CENTER
+setPadding(dp(16), dp(10), dp(16), dp(10))
+},
+FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(90) }
+)
+val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+val half = { LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) } }
+bar.addView(button("Отмена", Color.argb(90, 255, 255, 255)) {
+rootView.removeView(layer)
+cropLayer = null
+}, half())
+bar.addView(button("Распознать", Color.argb(200, 60, 130, 255)) {
+val part = cv.crop()
+rootView.removeView(layer)
+cropLayer = null
+recognize(part)
+}, half())
+layer.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+setMargins(dp(16), 0, dp(8), dp(24))
+})
+rootView.addView(layer, FrameLayout.LayoutParams(-1, -1))
+cropLayer = layer
+}
+override fun onBackPressed() {
+val l = cropLayer
+if (l != null) {
+rootView.removeView(l)
+cropLayer = null
+} else {
+super.onBackPressed()
+}
+}
 private fun recognize(bmp: Bitmap) {
 showNote("Читаю фото…")
 val rec = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -234,7 +282,11 @@ val whole = try { Solver.solve(q.replace('\n', ' ')) } catch (e: Throwable) { nu
 if (whole != null || lines.size <= 1) {
 results.add(q to whole)
 } else {
-for (l in lines) results.add(l to (try { Solver.solve(l) } catch (e: Throwable) { null }))
+for (l in lines) {
+val r = try { Solver.solve(l) } catch (e: Throwable) { null }
+if (r != null) results.add(l to r)
+}
+if (results.isEmpty()) results.add(q to null)
 }
 runOnUiThread {
 if (my != token || isFinishing) return@runOnUiThread
@@ -253,7 +305,7 @@ c.addView(label(q, 13f, Color.argb(170, 255, 255, 255)), lp())
 if (r == null) {
 c.addView(
 label(
-"Не понял, что тут нужно сделать. Запиши пример в виде выражения или уравнения " +
+"Не понял, что тут нужно сделать. Для фото: обведи рамкой ровно один пример, текст слов на русском телефон не читает — впиши условие руками. Запиши пример в виде выражения или уравнения " +
 "(например: 3/4 + 5/6, 2x+3=11, производная x^3, 15% от 240, 36 км/ч в м/с).",
 15f, Color.WHITE
 ), lp(6)
@@ -323,5 +375,105 @@ private fun copy(text: String) {
 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 cm.setPrimaryClip(ClipData.newPlainText("решение", text))
 Toast.makeText(this, "Скопировано", Toast.LENGTH_SHORT).show()
+}
+}
+/** Фото с рамкой выбора: тяни углы или двигай рамку целиком. */
+private class CropView(ctx: Context, private val bmp: Bitmap) : View(ctx) {
+private val dest = RectF()
+private val rect = RectF()
+private val shade = Paint().apply { color = Color.argb(150, 0, 0, 0) }
+private val line = Paint().apply {
+color = Color.WHITE
+style = Paint.Style.STROKE
+strokeWidth = 3f * resources.displayMetrics.density
+isAntiAlias = true
+}
+private val dot = Paint().apply {
+color = Color.WHITE
+isAntiAlias = true
+}
+private var mode = 0
+private var lastX = 0f
+private var lastY = 0f
+private val grab = 40f * resources.displayMetrics.density
+private val minSize = 60f * resources.displayMetrics.density
+override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+val k = minOf(w.toFloat() / bmp.width, h.toFloat() / bmp.height)
+val iw = bmp.width * k
+val ih = bmp.height * k
+dest.set((w - iw) / 2, (h - ih) / 2, (w + iw) / 2, (h + ih) / 2)
+rect.set(dest.left + iw * 0.08f, dest.top + ih * 0.3f, dest.right - iw * 0.08f, dest.bottom - ih * 0.3f)
+}
+override fun onDraw(c: Canvas) {
+c.drawBitmap(bmp, null, dest, null)
+c.drawRect(dest.left, dest.top, dest.right, rect.top, shade)
+c.drawRect(dest.left, rect.bottom, dest.right, dest.bottom, shade)
+c.drawRect(dest.left, rect.top, rect.left, rect.bottom, shade)
+c.drawRect(rect.right, rect.top, dest.right, rect.bottom, shade)
+c.drawRect(rect, line)
+val r = 9f * resources.displayMetrics.density
+c.drawCircle(rect.left, rect.top, r, dot)
+c.drawCircle(rect.right, rect.top, r, dot)
+c.drawCircle(rect.left, rect.bottom, r, dot)
+c.drawCircle(rect.right, rect.bottom, r, dot)
+}
+private fun near(x: Float, y: Float, cx: Float, cy: Float) =
+Math.abs(x - cx) < grab && Math.abs(y - cy) < grab
+override fun onTouchEvent(e: MotionEvent): Boolean {
+val x = e.x
+val y = e.y
+when (e.actionMasked) {
+MotionEvent.ACTION_DOWN -> {
+mode = when {
+near(x, y, rect.left, rect.top) -> 1
+near(x, y, rect.right, rect.top) -> 2
+near(x, y, rect.left, rect.bottom) -> 3
+near(x, y, rect.right, rect.bottom) -> 4
+rect.contains(x, y) -> 5
+else -> 0
+}
+lastX = x
+lastY = y
+}
+MotionEvent.ACTION_MOVE -> {
+val dx = x - lastX
+val dy = y - lastY
+lastX = x
+lastY = y
+when (mode) {
+1 -> { rect.left += dx; rect.top += dy }
+2 -> { rect.right += dx; rect.top += dy }
+3 -> { rect.left += dx; rect.bottom += dy }
+4 -> { rect.right += dx; rect.bottom += dy }
+5 -> rect.offset(dx, dy)
+}
+fix()
+invalidate()
+}
+}
+return true
+}
+private fun fix() {
+if (mode == 5) {
+val w = rect.width()
+val h = rect.height()
+if (rect.left < dest.left) rect.offsetTo(dest.left, rect.top)
+if (rect.top < dest.top) rect.offsetTo(rect.left, dest.top)
+if (rect.right > dest.right) rect.offsetTo(dest.right - w, rect.top)
+if (rect.bottom > dest.bottom) rect.offsetTo(rect.left, dest.bottom - h)
+return
+}
+rect.left = rect.left.coerceIn(dest.left, rect.right - minSize)
+rect.right = rect.right.coerceIn(rect.left + minSize, dest.right)
+rect.top = rect.top.coerceIn(dest.top, rect.bottom - minSize)
+rect.bottom = rect.bottom.coerceIn(rect.top + minSize, dest.bottom)
+}
+fun crop(): Bitmap {
+val k = bmp.width / dest.width()
+val x = ((rect.left - dest.left) * k).toInt().coerceIn(0, bmp.width - 2)
+val y = ((rect.top - dest.top) * k).toInt().coerceIn(0, bmp.height - 2)
+val w = (rect.width() * k).toInt().coerceIn(1, bmp.width - x)
+val h = (rect.height() * k).toInt().coerceIn(1, bmp.height - y)
+return Bitmap.createBitmap(bmp, x, y, w, h)
 }
 }
