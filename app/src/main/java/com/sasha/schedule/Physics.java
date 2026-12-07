@@ -408,7 +408,74 @@ shown++;
 }
 return nr.ans("не хватает данных — допиши недостающие величины (например: найти " + target + " если ...)");
 }
-static List<String> catalog() {
+/** Формула для выбора на экране: expr — вид, title — название, vars — {символ, описание, единица, значение по умолчанию или ""}. */
+    static final class Info {
+        int index;
+        String expr, title;
+        final List<String[]> vars = new ArrayList<>();
+    }
+
+    private static final Pattern LEGEND_SPLIT = Pattern.compile(",\\s*(?=\\S+\\s—\\s)");
+
+    private static String rawNum(double d) {
+        String r = Double.toString(d).replace(".0E", "E");
+        if (r.endsWith(".0")) r = r.substring(0, r.length() - 2);
+        return r;
+    }
+
+    static List<Info> infos() {
+        List<Info> out = new ArrayList<>();
+        int idx = 0;
+        for (F f : all()) {
+            Info in = new Info();
+            in.index = idx++;
+            in.expr = Node.str(f.lhs) + " = " + Node.str(f.rhs);
+            int c = f.name.indexOf(':');
+            in.title = c < 0 ? f.name : f.name.substring(0, c);
+            String leg = c < 0 ? "" : f.name.substring(c + 1).trim();
+            Map<String, String[]> desc = new HashMap<>();
+            for (String part : LEGEND_SPLIT.split(leg)) {
+                int d = part.indexOf(" — ");
+                if (d < 0) continue;
+                String sym = part.substring(0, d).trim();
+                String rest = part.substring(d + 3).trim();
+                String unit = "";
+                int lp = rest.lastIndexOf(" (");
+                if (lp >= 0 && rest.endsWith(")")) {
+                    unit = rest.substring(lp + 2, rest.length() - 1);
+                    rest = rest.substring(0, lp);
+                }
+                desc.put(sym, new String[]{rest, unit});
+            }
+            for (String v : f.vars) {
+                if (v.equals("Π")) continue;
+                String[] dd = desc.get(v);
+                Frac def = f.defaults.get(v);
+                in.vars.add(new String[]{v, dd == null ? v : dd[0], dd == null ? "" : dd[1], def == null ? "" : rawNum(def.toDouble())});
+            }
+            out.add(in);
+        }
+        return out;
+    }
+
+    /** Решить выбранную формулу относительно target; vals — числа в СИ (строки). */
+    static Result solveFormula(int index, String target, Map<String, String> vals) {
+        F f = all().get(index);
+        Map<String, Frac> env = new LinkedHashMap<>();
+        Pattern np = Pattern.compile("^\\s*" + NUMRE + "\\s*$");
+        for (Map.Entry<String, String> e : vals.entrySet()) {
+            Matcher m = np.matcher(e.getValue());
+            if (!m.matches()) return Result.err("Не понял число для " + e.getKey() + ": «" + e.getValue() + "»");
+            env.put(e.getKey(), number(m.group(1), m.group(2), m.group(3)));
+        }
+        env.remove(target);
+        Sol s = solveOne(f, target, env);
+        if (s == null) return Result.err("С этими числами решения нет (проверь, что заполнены все остальные величины).");
+        Result r = s.steps;
+        String vt = valueText(s);
+        return r.ans(target + (vt.startsWith("≈") ? " " : " = ") + vt + unitOf(f, target) + s.note);
+    }
+    static List<String> catalog() {
 List<String> out = new ArrayList<>();
 for (F f : all()) out.add((Node.str(f.lhs) + " = " + Node.str(f.rhs) + " — " + f.name).replace('Π', 'π'));
 return out;
