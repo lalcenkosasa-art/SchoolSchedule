@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -155,10 +156,33 @@ if (co.size < 6) return
 val sl = p[3].split(";")
 val al = p[4].split(";")
 val rt = p[5].trim().toInt()
-val minx = minOf(co[0], co[2], co[4])
-val maxx = maxOf(co[0], co[2], co[4])
-val miny = minOf(co[1], co[3], co[5])
-val maxy = maxOf(co[1], co[3], co[5])
+val cv = if (p.size > 6 && p[6].isNotEmpty()) p[6].split(",") else emptyList()
+var fxc = 0f
+var fyc = 0f
+var hasCev = false
+if (cv.size >= 4) {
+val ci = cv[1].toInt()
+val cj = (ci + 1) % 3
+val ck = (ci + 2) % 3
+val ux = co[2 * ck] - co[2 * cj]
+val uy = co[2 * ck + 1] - co[2 * cj + 1]
+val tt: Float = when (cv[0]) {
+"h" -> ((co[2 * ci] - co[2 * cj]) * ux + (co[2 * ci + 1] - co[2 * cj + 1]) * uy) / maxOf(ux * ux + uy * uy, 1e-9f)
+"m" -> 0.5f
+else -> {
+val dj = Math.hypot((co[2 * ci] - co[2 * cj]).toDouble(), (co[2 * ci + 1] - co[2 * cj + 1]).toDouble()).toFloat()
+val dk = Math.hypot((co[2 * ci] - co[2 * ck]).toDouble(), (co[2 * ci + 1] - co[2 * ck + 1]).toDouble()).toFloat()
+dj / maxOf(dj + dk, 1e-9f)
+}
+}
+fxc = co[2 * cj] + ux * tt
+fyc = co[2 * cj + 1] + uy * tt
+hasCev = true
+}
+val minx = minOf(co[0], co[2], co[4], if (hasCev) fxc else co[0])
+val maxx = maxOf(co[0], co[2], co[4], if (hasCev) fxc else co[0])
+val miny = minOf(co[1], co[3], co[5], if (hasCev) fyc else co[1])
+val maxy = maxOf(co[1], co[3], co[5], if (hasCev) fyc else co[1])
 val bw = maxOf(maxx - minx, 0.001f)
 val bh = maxOf(maxy - miny, 0.001f)
 val pad = 75f * s
@@ -203,6 +227,41 @@ val p2x = vx[rt] + wx / wl * m
 val p2y = vy[rt] + wy / wl * m
 c.drawLine(p1x, p1y, p1x + wx / wl * m, p1y + wy / wl * m, thin)
 c.drawLine(p2x, p2y, p1x + wx / wl * m, p1y + wy / wl * m, thin)
+}
+if (hasCev) {
+val ci = cv[1].toInt()
+val cj = (ci + 1) % 3
+val ck = (ci + 2) % 3
+val fx = offx + (fxc - minx) * sc
+val fy = offy + (maxy - fyc) * sc
+val dash = Paint(thin)
+dash.pathEffect = DashPathEffect(floatArrayOf(14f * s, 10f * s), 0f)
+c.drawLine(vx[ci], vy[ci], fx, fy, dash)
+val sx = vx[ck] - vx[cj]
+val sy = vy[ck] - vy[cj]
+val sl2 = maxOf(Math.hypot(sx.toDouble(), sy.toDouble()).toFloat(), 1f)
+val proj = ((fx - vx[cj]) * sx + (fy - vy[cj]) * sy) / sl2
+if (proj < 0f) c.drawLine(vx[cj], vy[cj], fx, fy, dash)
+if (proj > sl2) c.drawLine(vx[ck], vy[ck], fx, fy, dash)
+val dx = vx[ci] - fx
+val dy = vy[ci] - fy
+val dl = maxOf(Math.hypot(dx.toDouble(), dy.toDouble()).toFloat(), 1f)
+if (cv[0] == "h") {
+val q = 26f * s
+val ax = sx / sl2 * q
+val ay = sy / sl2 * q
+val bx = dx / dl * q
+val by = dy / dl * q
+c.drawLine(fx + ax, fy + ay, fx + ax + bx, fy + ay + by, thin)
+c.drawLine(fx + bx, fy + by, fx + ax + bx, fy + ay + by, thin)
+}
+ctr(c, cv[2], fx - dx / dl * 36f * s, fy - dy / dl * 36f * s, 36f, true)
+val mx = (vx[ci] + fx) / 2f
+val my = (vy[ci] + fy) / 2f
+val nx = -dy / dl
+val ny = dx / dl
+val sgn = if (nx >= 0f) 1f else -1f
+ctr(c, cv[3] + " = ?", mx + sgn * nx * 52f * s, my + sgn * ny * 52f * s, 32f, true)
 }
 }
 fun render(): Bitmap {
