@@ -858,7 +858,8 @@ return "?";
 }
 private static boolean startsWithLetter(Node n) {
 switch (n.t) {
-case VAR: case CST: case FUN: return true;
+case VAR: case CST: return n.s.length() > 0 && Character.isLetter(n.s.charAt(0));
+            case FUN: return true;
 case POW: return startsWithLetter(n.a);
 case MUL: return startsWithLetter(n.a);
 default: return false;
