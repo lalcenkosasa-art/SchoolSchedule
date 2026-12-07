@@ -196,12 +196,6 @@ if (known(legs2) && !known(st.s[hi])) st.s[hi] = legs2;
 if (!known(legs2) && known(st.s[lo]) && st.s[lo] != legs1 && !known(st.s[hi])) st.s[hi] = legs1;
 }
 }
-Out out = new Out();
-out.task = raw.trim();
-out.dado.add("△" + N[0] + N[1] + N[2]);
-if (right >= 0) out.dado.add("∠" + N[right] + " = 90°");
-for (int i = 0; i < 3; i++) if (known(st.s[i])) out.dado.add(side(i) + " = " + f(st.s[i]));
-for (int i = 0; i < 3; i++) if (known(st.a[i]) && i != right) out.dado.add("∠" + N[i] + " = " + deg(st.a[i]));
 String target = "all";
 Matcher fm = Pattern.compile("" + ci("найти|найдите|найди|вычислите|определите|чему равн[а-я]*|найти") + "\\s*(.*)$").matcher(t);
 String rest = "";
@@ -234,6 +228,23 @@ int i = sideIdx(sm3.group(1));
 if (i >= 0) { target = "side"; tIdx = i; }
 }
 }
+return finish(raw.trim(), st, target, tIdx);
+}
+public static Out solveData(String[] names, double[] sides, double[] angles, int rightIdx, String target, int tIdx, String task) {
+N = new String[]{names[0], names[1], names[2]};
+right = rightIdx;
+St st = new St();
+for (int i = 0; i < 3; i++) { st.s[i] = sides[i]; st.a[i] = angles[i]; }
+if (right >= 0) st.a[right] = 90;
+return finish(task, st, target, tIdx);
+}
+private static Out finish(String task, St st, String target, int tIdx) {
+Out out = new Out();
+out.task = task;
+out.dado.add("△" + N[0] + N[1] + N[2]);
+if (right >= 0) out.dado.add("∠" + N[right] + " = 90°");
+for (int i = 0; i < 3; i++) if (known(st.s[i])) out.dado.add(side(i) + " = " + f(st.s[i]));
+for (int i = 0; i < 3; i++) if (known(st.a[i]) && i != right) out.dado.add("∠" + N[i] + " = " + deg(st.a[i]));
 boolean knownTarget = false;
 if (target.equals("side")) knownTarget = known(st.s[tIdx]);
 if (target.equals("angle")) knownTarget = known(st.a[tIdx]);
