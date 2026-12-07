@@ -103,7 +103,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (current == 0) fillHome()
+if (::tabBar.isInitialized) tabBar.select(current, true)
+if (current == 0) fillHome()
         if (current == 2) fillReminders()
         Reminders.scheduleAll(this)
         handler.removeCallbacks(tick)
@@ -245,10 +246,12 @@ class MainActivity : Activity() {
 
         tabBar = GlassTabBar(
             this,
-            listOf("Сегодня", "Месяц", "Перемены", "Вид", "Уроки"),
+            listOf("Сегодня", "Месяц", "Перемены", "Вид", "Уроки", "Решить"),
             listOf(backdrop, host),
             { dark(style.color2, 0.45f) }
-        ) { switchTo(it) }
+        ) {
+if (it == 5) startActivity(Intent(this, SolverActivity::class.java)) else switchTo(it)
+}
         val barLp = FrameLayout.LayoutParams(MATCH, dp(66)).apply {
             gravity = Gravity.BOTTOM
             setMargins(dp(18), 0, dp(18), dp(16))
@@ -445,12 +448,7 @@ class MainActivity : Activity() {
             },
             lp(18)
         )
-        box.addView(
-            button("Решатель примеров (фото и текст)", Color.argb(40, 255, 255, 255), Color.WHITE) {
-                startActivity(Intent(this, SolverActivity::class.java))
-            },
-            lp(10)
-        )
+        
         refreshFrostLater()
     }
 
