@@ -42,6 +42,7 @@ private lateinit var style: Style
 private var token = 0
 private lateinit var rootView: FrameLayout
 private var lastOffline = ""
+private var lastErr = ""
 private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 private fun lp(top: Int = 0) =
 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -278,12 +279,13 @@ showNote("Решаю…")
 Thread(null, {
 val lines = q.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 val results = ArrayList<Pair<String, Result?>>()
-val whole = try { Solver.solve(q.replace('\n', ' ')) } catch (e: Throwable) { null }
+lastErr = ""
+val whole = try { Solver.solve(q.replace('\n', ' ')) } catch (e: Throwable) { lastErr = e.toString(); null }
 if (whole != null || lines.size <= 1) {
 results.add(q to whole)
 } else {
 for (l in lines) {
-val r = try { Solver.solve(l) } catch (e: Throwable) { null }
+val r = try { Solver.solve(l) } catch (e: Throwable) { lastErr = e.toString(); null }
 if (r != null) results.add(l to r)
 }
 if (results.isEmpty()) results.add(q to null)
@@ -306,7 +308,8 @@ if (r == null) {
 c.addView(
 label(
 "Не понял, что тут нужно сделать. Для фото: обведи рамкой ровно один пример, текст слов на русском телефон не читает — впиши условие руками. Запиши пример в виде выражения или уравнения " +
-"(например: 3/4 + 5/6, 2x+3=11, производная x^3, 15% от 240, 36 км/ч в м/с).",
+"(например: 3/4 + 5/6, 2x+3=11, производная x^3, 15% от 240, 36 км/ч в м/с)." +
+(if (lastErr.isNotEmpty()) "\n\nТехническая ошибка: " + lastErr.take(300) else ""),
 15f, Color.WHITE
 ), lp(6)
 )
