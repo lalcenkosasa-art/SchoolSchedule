@@ -43,6 +43,34 @@ private var token = 0
 private lateinit var rootView: FrameLayout
 private var lastOffline = ""
 private var lastErr = ""
+private lateinit var scrollRef: ScrollView
+private val HELP = listOf(
+"Математика" to listOf(
+"3/4 + 5/6", "2/3 : 4/9", "2x^2 - 5x + 2 = 0", "x^2-5x+6>0", "2x+3y=12, x-y=1",
+"(x^2-9)/(x-3)", "дискриминант x^2-5x+6", "производная x^3*sin(x)", "интеграл x^2",
+"sin 150°", "arcsin(1/2)", "log2 8", "C(10,3)", "a1=2, d=3, n=10 арифметическая прогрессия"
+),
+"Химия (МУ, ПИУ, СИУ)" to listOf(
+"CuSO4 + NaOH", "BaCl2 + Na2SO4", "Zn + HCl", "Na + H2O", "H2 + O2 = H2O",
+"M(H2SO4)", "масса 2 моль NaOH", "сколько моль в 40 г NaOH"
+),
+"Физика, проценты, единицы" to listOf(
+"найти v если s=100, t=5", "36 км/ч в м/с", "15% от 240", "255 в двоичной", "НОД 24 и 36"
+)
+)
+private fun exampleChip(ex: String): View = TextView(this).apply {
+text = ex
+textSize = 14f
+setTextColor(Color.WHITE)
+setPadding(dp(12), dp(9), dp(12), dp(9))
+background = glass(12, 28)
+isClickable = true
+setOnClickListener {
+input.setText(ex)
+input.setSelection(ex.length)
+scrollRef.smoothScrollTo(0, 0)
+}
+}
 private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 private fun lp(top: Int = 0) =
 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -93,6 +121,7 @@ val scroll = ScrollView(this).apply {
 isVerticalScrollBarEnabled = false
 addView(col)
 }
+scrollRef = scroll
 root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
 setContentView(root)
 col.addView(button("← Назад", Color.argb(40, 255, 255, 255)) { finish() }, lp())
@@ -124,6 +153,27 @@ row.addView(button("🖼 Из галереи", accent) { pickGallery() }, half()
 inputCard.addView(row, lp(10))
 inputCard.addView(button("Решить", Color.argb(200, 60, 130, 255)) { solve() }, lp(10))
 col.addView(inputCard, lp(14))
+val helpCard = card()
+val helpBody = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+visibility = View.GONE
+}
+helpCard.addView(button("ℹ Как вводить примеры (нажми)", accent) {
+helpBody.visibility = if (helpBody.visibility == View.GONE) View.VISIBLE else View.GONE
+}, lp())
+helpBody.addView(
+label(
+"Пиши как на клавиатуре: ^ — степень, * — умножить, / — дробь, : — деление, sqrt(x) — корень, pi — число π, ° — градусы. " +
+"Химию пиши латиницей: H2SO4, CuSO4 + NaOH. Нажми на пример — он подставится в поле, потом «Решить».",
+12f, soft
+), lp(10)
+)
+for ((title, items) in HELP) {
+helpBody.addView(label(title, 14f, Color.WHITE, true), lp(12))
+for (ex in items) helpBody.addView(exampleChip(ex), lp(6))
+}
+helpCard.addView(helpBody, lp())
+col.addView(helpCard, lp(14))
 resultBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 col.addView(resultBox, lp(14))
 // Спросить у ИИ: задача копируется, открывается выбранный сервис
