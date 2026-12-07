@@ -19,7 +19,7 @@ private Solver() {
 }
 public static Result solve(String raw) {
 if (raw == null) return null;
-String t = raw.replace('\r', '\n').trim();
+String t = Extra.norm(raw.replace('\r', '\n').trim());
 if (t.isEmpty()) return null;
 try {
 return dispatch(t);
@@ -33,6 +33,7 @@ private static Result dispatch(String t) {
 String low = t.toLowerCase(Locale.ROOT);
 Result r;
 if ((r = chem(t, low)) != null) return r;
+if ((r = Extra.solve(t, low)) != null) return r;
 if ((r = Misc.bases(low)) != null) return r;
 if ((r = Misc.roman(t, low)) != null) return r;
 if ((r = Misc.units(low)) != null) return r;
