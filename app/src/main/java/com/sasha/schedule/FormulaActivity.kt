@@ -61,6 +61,9 @@ private var resultBox: LinearLayout? = null
 private val prefs by lazy { getSharedPreferences("solver", Context.MODE_PRIVATE) }
 private var gTen = true
 private var decimals = 2
+private var subject = "Физика"
+private var lenUnit = "см"
+private val siOf = HashMap<String, String>()
 private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 private fun lp(top: Int = 0) =
 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -121,6 +124,10 @@ col.addView(
 label("Найди формулу, отметь, что нужно найти, и впиши известные величины.", 14f, soft),
 lp(6)
 )
+col.addView(chipRowView("Предмет", listOf("Физика", "Геометрия", "Химия"), { listOf("Физика", "Геометрия", "Химия").indexOf(subject) }) { i ->
+subject = listOf("Физика", "Геометрия", "Химия")[i]
+fillList(search.text.toString())
+}, lp(14))
 col.addView(settingsCard(), lp(14))
 searchBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 search = EditText(this).apply {
@@ -221,7 +228,7 @@ return true
 }
 private fun fillList(q: String) {
 listBox.removeAllViews()
-val found = infos.filter { matches(it, q) }
+val found = infos.filter { it.subject == subject && matches(it, q) }
 if (found.isEmpty()) {
 listBox.addView(label("Ничего не нашлось. Попробуй другое слово или букву величины.", 14f, Color.argb(190, 255, 255, 255)), lp())
 return
@@ -242,7 +249,7 @@ listBox.addView(c, lp(8))
 private fun openFormula(info: Physics.Info) {
 current = info
 target = info.vars[0][0]
-fields.clear(); chips.clear(); unitViews.clear(); unitPick.clear()
+fields.clear(); chips.clear(); unitViews.clear(); unitPick.clear(); siOf.clear()
 searchBox.visibility = View.GONE
 formBox.visibility = View.VISIBLE
 formBox.removeAllViews()
@@ -250,6 +257,10 @@ val c = card()
 c.addView(label(info.expr, 22f, Color.WHITE, true), lp())
 c.addView(label(info.title, 13f, Color.argb(200, 255, 255, 255)), lp(2))
 c.addView(label("Нажми «найти» у величины, которую надо вычислить. У остальных впиши числа.", 12f, Color.argb(170, 255, 255, 255)), lp(8))
+if (info.subject == "Геометрия") c.addView(chipRowView("Единицы длины", listOf("мм", "см", "дм", "м", "км"), { listOf("мм", "см", "дм", "м", "км").indexOf(lenUnit) }) { i ->
+lenUnit = listOf("мм", "см", "дм", "м", "км")[i]
+for ((k, uv) in unitViews) uv.text = lu(siOf[k] ?: "")
+}, lp(10))
 for (v in info.vars) {
 val sym = v[0]
 val head = LinearLayout(this).apply {
@@ -301,9 +312,10 @@ if (t.isNotEmpty() && !t.contains('e', true)) { et.setText(t + "e"); et.setSelec
 }
 row.addView(e10)
 val si = v[2]
+siOf[sym] = si
 val alts = units[si].orEmpty()
 val uv = TextView(this).apply {
-text = si
+text = lu(si)
 textSize = 14f
 setTextColor(Color.WHITE)
 setTypeface(typeface, Typeface.BOLD)
@@ -316,12 +328,20 @@ isClickable = true
 setOnClickListener {
 val n = ((unitPick[sym] ?: 0) + 1) % (alts.size + 1)
 unitPick[sym] = n
-text = if (n == 0) si else alts[n - 1].name
+text = if (n == 0) lu(si) else alts[n - 1].name
 }
 }
 }
 unitViews[sym] = uv
 row.addView(uv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4) })
+if (v[2] == "г/моль") row.addView(TextView(this).apply {
+text = "M(?)"
+textSize = 13f
+setTextColor(Color.WHITE)
+setPadding(dp(8), dp(9), dp(8), dp(9))
+isClickable = true
+setOnClickListener { askMass(et) }
+})
 c.addView(row, lp(4))
 }
 c.addView(button("Решить", Color.argb(110, 255, 255, 255)) { solve() }, lp(18))
@@ -368,7 +388,7 @@ val sym = v[0]
 if (sym == target) continue
 val raw = fields[sym]!!.text.toString().trim()
 if (raw.isEmpty()) {
-if (v[3].isEmpty()) missing.add(sym) else { dadoRows.add("$sym = " + nice(v[3]) + " " + v[2]); siRows.add("") }
+if (v[3].isEmpty()) missing.add(sym) else { dadoRows.add("$sym = " + nice(v[3]) + " " + lu(v[2])); siRows.add("") }
 continue
 }
 val pick = unitPick[sym] ?: 0
@@ -383,10 +403,10 @@ return
 notes.add("Переводим в СИ: $sym = $raw ${a.name} = $si ${v[2]}")
 vals[sym] = si
 dadoRows.add("$sym = " + nice(raw) + " " + a.name)
-siRows.add(nice(si) + " " + v[2])
+siRows.add(nice(si) + " " + lu(v[2]))
 } else {
 vals[sym] = raw
-dadoRows.add("$sym = " + nice(raw) + " " + v[2])
+dadoRows.add("$sym = " + nice(raw) + " " + lu(v[2]))
 siRows.add("")
 }
 }
@@ -396,11 +416,48 @@ return
 }
 try {
 val r = Physics.solveFormula(info.index, target, vals, decimals)
+r.answer = lu(r.answer)
 val nb = if (r.error) null else buildNotebook(info, r, dadoRows, siRows)
 if (!r.error) r.steps.addAll(0, notes)
 showResult(r, nb)
 } catch (e: Exception) {
 showResult(Result.err("Ошибка расчёта: " + (e.message ?: e.javaClass.simpleName)))
+}
+}
+private fun lu(u: String) = u.replace("ед.", lenUnit)
+private fun askMass(target: EditText) {
+val input = EditText(this)
+input.hint = "например H2SO4"
+android.app.AlertDialog.Builder(this).setTitle("Молярная масса вещества").setView(input).setPositiveButton("Посчитать") { _, _ ->
+try {
+val mass = Chem.schoolMass(Chem.parse(input.text.toString().trim()))
+target.setText(Misc.fmt(mass).replace(',', '.'))
+} catch (e: Exception) {
+Toast.makeText(this, "Не понял формулу вещества", Toast.LENGTH_SHORT).show()
+}
+}.setNegativeButton("Отмена", null).show()
+}
+private fun figFor(info: Physics.Info): String {
+if (info.subject != "Геометрия") return figureFor(info.index)
+val t = info.title
+return when {
+t.contains("Пифагора") || t.contains("прямоугольного треугольника") -> "rtri"
+t == "площадь треугольника" -> "tri_h"
+t.contains("треугольника") || t.contains("Герона") -> "tri_abc"
+t.contains("диагональ") -> "rectd"
+t.contains("прямоугольника") -> "rect"
+t.contains("квадрата") -> "square"
+t.contains("параллелограмма") -> "para"
+t.contains("ромба") -> "rhomb"
+t.contains("трапеции") -> "trap"
+t.contains("диаметр") -> "circled"
+t.contains("окружности") || t.contains("круга") || t.contains("дуги") || t.contains("сектора") -> "circle"
+t.contains("куба") -> "cube"
+t.contains("параллелепипеда") -> "box"
+t.contains("цилиндра") -> "cyl"
+t.contains("конуса") -> "cone"
+t.contains("шара") || t.contains("сферы") -> "sphere"
+else -> ""
 }
 }
 private fun nice(t: String): String {
@@ -440,7 +497,7 @@ t = t.removePrefix("Подставляем числа: ")
 steps.add(dec.replace(t, ","))
 }
 val ans = dec.replace(r.answer.replace(Regex("\\s*\\([^()]*=[^()]*\\)\\s*$"), ""), ",")
-return NotebookData("Тема: " + info.title, dado, si, "$target — ?", steps, ans, figureFor(info.index))
+return NotebookData("Тема: " + info.title, dado, si, "$target — ?", steps, ans, figFor(info))
 }
 private fun openNotebook(nb: NotebookData) {
 val it = android.content.Intent(this, NotebookActivity::class.java)
