@@ -153,9 +153,14 @@ private static synchronized List<F> all() {
 if (formulas == null) {
 List<F> list = new ArrayList<>();
 for (String[] row : TABLE) list.add(new F(row));
+for (String[] row : Formulas.GEOM) list.add(new F(row));
+for (String[] row : Formulas.CHEM) list.add(new F(row));
 formulas = list;
 }
 return formulas;
+}
+private static List<F> phys() {
+return all().subList(0, TABLE.length);
 }
 private static final String CHAIN_OK = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzρλμηωνφΦΔτ";
 private static Frac number(String mant, String exp1, String exp2) {
@@ -206,7 +211,7 @@ if (d == null) return null;
 use.put(v, d);
 usedDef.add(v);
 }
-r.step("Формула — " + f.name.substring(0, f.name.indexOf(':')) + ": " + Node.str(f.lhs) + " = " + Node.str(f.rhs));
+r.step(("Формула — " + f.name.substring(0, f.name.indexOf(':')) + ": " + Node.str(f.lhs) + " = " + Node.str(f.rhs)).replace('Π', 'π'));
 Node l = f.lhs, rr = f.rhs, dl = f.lhs, dr = f.rhs;
         Map<String, Node> shownMap = new HashMap<>();
 for (Map.Entry<String, Frac> e : use.entrySet()) {
@@ -296,7 +301,7 @@ Frac d = f.defaults.get(v);
 return d == null ? v : sciFmt(d.toDouble());
 }
 private static boolean derive(String var, Map<String, Frac> env, int depth, Result acc, boolean isTarget, Sol[] last) {
-List<F> fs = all();
+List<F> fs = phys();
 Sol bestSol = null;
 int bestScore = Integer.MIN_VALUE;
 for (F f : fs) {
@@ -416,7 +421,7 @@ rest = ASSIGN.matcher(rest).replaceAll(" ");
 rest = rest.replaceAll("(?iu)(если|при|где|дано|найти|найди)", " ");
 if (Pattern.compile("[=+\\-*/^<>()]|\\d").matcher(rest).find()) return null;
 boolean inTable = false;
-for (F f : all()) if (f.vars.contains(target)) inTable = true;
+for (F f : phys()) if (f.vars.contains(target)) inTable = true;
 if (!inTable) return null;
 Map<String, Frac> env = new LinkedHashMap<>(given);
 Result res = new Result("physics");
@@ -433,8 +438,8 @@ return res.ans(target + (vt.startsWith("≈") ? " " : " = ") + vt + unit + last[
 Result nr = new Result("physics");
 nr.step("С такими данными для величины " + target + " решения нет. Подходящие формулы:");
 int shown = 0;
-for (F f : all()) {
-if (!f.vars.contains(target) || shown >= 6) continue;
+for (F f : phys()) {
+ if (!f.vars.contains(target) || shown >= 6) continue;
 List<String> miss = new ArrayList<>();
 for (String v : f.vars) if (!v.equals(target) && !given.containsKey(v) && !f.defaults.containsKey(v)) miss.add(v);
 StringBuilder ms = new StringBuilder();
@@ -447,7 +452,7 @@ return nr.ans("не хватает данных — допиши недоста�
 /** Формула для выбора на экране: expr — вид, title — название, vars — {символ, описание, единица, значение по умолчанию или ""}. */
     static final class Info {
         int index;
-        String expr, title;
+ String expr, title, subject;
         final List<String[]> vars = new ArrayList<>();
     }
 
@@ -464,8 +469,9 @@ return nr.ans("не хватает данных — допиши недоста�
         int idx = 0;
         for (F f : all()) {
             Info in = new Info();
-            in.index = idx++;
-            in.expr = Node.str(f.lhs) + " = " + Node.str(f.rhs);
+            in.subject = idx < TABLE.length ? "Физика" : idx < TABLE.length + Formulas.GEOM.length ? "Геометрия" : "Химия";
+ in.index = idx++;
+            in.expr = (Node.str(f.lhs) + " = " + Node.str(f.rhs)).replace('Π', 'π');
             int c = f.name.indexOf(':');
             in.title = c < 0 ? f.name : f.name.substring(0, c);
             String leg = c < 0 ? "" : f.name.substring(c + 1).trim();
@@ -524,8 +530,11 @@ return nr.ans("не хватает данных — допиши недоста�
                     if (inA) { y = Node.bin(Node.MUL, y, x.b); x = x.a; } else { y = Node.bin(Node.DIV, x.a, y); x = x.b; }
                     break;
                 case Node.POW:
-                    if (!inA || x.b.t != Node.NUM || !x.b.v.isInt() || x.b.v.n.intValue() != 2) return null;
-                    y = Node.fun("sqrt", y, null);
+                    if (!inA || x.b.t != Node.NUM || !x.b.v.isInt()) return null;
+                    int k = x.b.v.n.intValue();
+                    if (k == 2) y = Node.fun("sqrt", y, null);
+                    else if (k >= 3 && k <= 9) y = Node.bin(Node.POW, y, Node.num(Frac.of(1, k)));
+                    else return null;
                     x = x.a;
                     break;
                 case Node.NEG:
@@ -552,7 +561,7 @@ return nr.ans("не хватает данных — допиши недоста�
         }
         env.remove(target);
         Sol s = solveOne(f, target, env);
-        if (s == null) return Result.err("С этими числами решения нет (проверь, что заполнены все остальные величины).");
+        if (s == null) return Result.err("С такими числами решения нет: возможно, под корнем получается отрицательное число или идёт деление на ноль. Проверь числа.");
         Result r = s.steps;
         String vt = valueText(s);
         if (decimals >= 0 && Double.isFinite(s.val) && Math.abs(s.val) >= 1e-3 && Math.abs(s.val) < 1e7) {
@@ -569,7 +578,7 @@ return nr.ans("не хватает данных — допиши недоста�
     }
     static List<String> catalog() {
 List<String> out = new ArrayList<>();
-for (F f : all()) out.add((Node.str(f.lhs) + " = " + Node.str(f.rhs) + " — " + f.name).replace('Π', 'π'));
+for (F f : phys()) out.add((Node.str(f.lhs) + " = " + Node.str(f.rhs) + " — " + f.name).replace('Π', 'π'));
 return out;
 }
 }
