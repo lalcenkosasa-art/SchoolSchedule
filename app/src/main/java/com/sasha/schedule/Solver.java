@@ -149,7 +149,10 @@ private static final String[][] FORMULAS = {
 {"Q=c*m*d", "нагревание (d — изменение температуры)"},
 {"a=v^2/r", "центростремительное ускорение"},
 {"q=I*t", "электрический заряд"},
-{"v=λ*f", "скорость волны"}
+{"v=λ*f", "скорость волны"},
+{"p=ρ*g*h", "давление жидкости (g = 9,8 м/с², если не задано)"},
+{"v=2*π*r/T", "скорость при движении по окружности"},
+{"E=m*c*d", "энергия нагрева (c — удельная теплоёмкость, d — изменение температуры)"}
 };
 private static final String ASSIGN = "([A-Za-zρλ])\\s*=\\s*(-?\\d+(?:[.,]\\d+)?)";
 private static Result physics(String t, String low) {
@@ -224,7 +227,26 @@ break;
 String shown = best.exact != null ? show(best.exact) : best.txt;
 return r.ans(target + " = " + shown + note);
 }
-return null;
+String tail = t.replaceAll("(?iu)(?:найти|найди|найдите|вычисли\\S*|чему\\s+равн\\S*|определи\\S*)\\s+[A-Za-zρλ]", " ").replaceAll(ASSIGN, " ")
+.replaceAll("(?iu)(если|при|где|дано)", " ");
+if (Pattern.compile("[=+\\-*/^<>()]|\\d").matcher(tail).find()) return null;
+List<String> need = new ArrayList<>();
+for (String[] f : FORMULAS) {
+String[] sides = f[0].split("=");
+Set<String> vs = new LinkedHashSet<>(Node.vars(Node.parse(sides[0])));
+vs.addAll(Node.vars(Node.parse(sides[1])));
+if (!vs.contains(target)) continue;
+List<String> miss = new ArrayList<>();
+for (String v : vs) if (!v.equals(target) && !given.containsKey(v) && !v.equals("g")) miss.add(v);
+StringBuilder ms = new StringBuilder();
+for (String v : miss) ms.append(ms.length() > 0 ? ", " : "").append(v);
+need.add(f[0].replace("*", "·") + " (" + f[1].replaceAll(" \\(.*\\)$", "") + ") — не хватает: " + ms);
+}
+if (need.isEmpty()) return null;
+Result nr = new Result("physics");
+nr.step("С такими данными для величины " + target + " решения нет. Подходящие формулы:");
+for (String n : need) nr.step("• " + n);
+return nr.ans("не хватает данных — допиши недостающие величины в условие (например: найти " + target + " если ...)");
 }
 private static Frac constFrac(Node n) {
 Node.V v = Node.eval(n, null);
