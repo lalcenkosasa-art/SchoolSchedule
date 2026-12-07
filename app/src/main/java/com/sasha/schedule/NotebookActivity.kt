@@ -63,7 +63,19 @@ private val ansL = lay("Ответ: " + d.answer, 40f, rw - (30f * s).toInt(), t
 private val rightY = top + 100f * s
 private val stepsY = rightY + figH + 20f * s
 private val ansY = stepsY + stepL.sumOf { it.height + (18f * s).toInt() } + 20f * s
-val height: Int = maxOf(maxOf(findY + 80f * s, ansY + ansL.height + 50f * s) + 50f * s, 900f * s).toInt()
+private val figKind = d.fig.substringBefore('|')
+private val geoMode = d.fig.startsWith("G|") || figKind in setOf("rtri", "tri_h", "tri_abc", "rect", "rectd", "square", "para", "rhomb", "trap", "circle", "circled", "cyl", "cone", "cube", "box", "sphere")
+private val vals: Map<String, String> = if (d.fig.startsWith("G|") || !d.fig.contains('|')) emptyMap() else d.fig.substringAfter('|').split(';').filter { it.contains('=') }.associate { it.substringBefore('=') to it.substringAfter('=') }
+private val gx = 490f * s
+private val gw = (width - gx - 30f * s).toInt()
+private val gDado = d.dado.map { lay(it, 36f, gw - (10f * s).toInt(), false) }
+private val gFind = lay("Найти: " + d.find.removeSuffix(" — ?"), 38f, gw, true)
+private val gSteps = d.steps.map { lay(it, 32f, gw - (10f * s).toInt(), false) }
+private val gAns = lay("Ответ: " + d.answer, 38f, gw - (30f * s).toInt(), true)
+private val gFigH = 470f * s
+private val gRightH = 8f * s + 56f * s + gDado.sumOf { it.height + (6f * s).toInt() } + 24f * s + gFind.height + 20f * s + 56f * s + gSteps.sumOf { it.height + (12f * s).toInt() } + 20f * s + gAns.height + 30f * s
+private val geoHeight = maxOf(top + maxOf(gRightH, gFigH + 20f * s) + 40f * s, 900f * s)
+val height: Int = if (geoMode) geoHeight.toInt() else maxOf(maxOf(findY + 80f * s, ansY + ansL.height + 50f * s) + 50f * s, 900f * s).toInt()
 private fun lay(t: String, size: Float, w: Int, bold: Boolean): StaticLayout {
 val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
 p.color = ink
@@ -88,6 +100,7 @@ k = 0f
 while (k < height) { c.drawLine(0f, k, width.toFloat(), k, g); k += 40f * s }
 c.drawLine(20f * s, 0f, 20f * s, height.toFloat(), Paint().apply { color = Color.rgb(230, 120, 120); strokeWidth = 3f * s })
 if (taskL != null) { c.save(); c.translate(50f * s, 30f * s); taskL.draw(c); c.restore() }
+if (geoMode) { drawGeo(c); return }
 c.drawLine(x1, top, x1, height - 20f * s, pen)
 c.drawLine(x2, top, x2, height - 20f * s, pen)
 txt(c, "Дано:", 60f * s, top + 10f * s, 44f, true)
@@ -109,6 +122,88 @@ y += l.height + 18f * s
 }
 c.drawRoundRect(x2 + 15f * s, ansY - 12f * s, width - 25f * s, ansY + ansL.height + 14f * s, 12f * s, 12f * s, pen)
 c.save(); c.translate(x2 + 30f * s, ansY); ansL.draw(c); c.restore()
+}
+private fun ctr(c: Canvas, t: String, x: Float, y: Float, size: Float, bold: Boolean = false) {
+tp.color = ink
+tp.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+tp.textSize = size * s
+c.drawText(t, x - tp.measureText(t) / 2f, y + tp.textSize * 0.35f, tp)
+}
+private fun drawGeo(c: Canvas) {
+var y = top + 8f * s
+txt(c, "Дано:", gx, y, 44f, true)
+y += 56f * s
+for (l in gDado) { c.save(); c.translate(gx + 10f * s, y); l.draw(c); c.restore(); y += l.height + 6f * s }
+c.drawLine(gx - 10f * s, y + 4f * s, width - 25f * s, y + 4f * s, pen)
+y += 24f * s
+c.save(); c.translate(gx, y); gFind.draw(c); c.restore()
+y += gFind.height + 20f * s
+txt(c, "Решение:", gx, y, 44f, true)
+y += 56f * s
+for (l in gSteps) { c.save(); c.translate(gx + 10f * s, y); l.draw(c); c.restore(); y += l.height + 12f * s }
+y += 20f * s
+c.drawRoundRect(gx - 5f * s, y - 12f * s, width - 25f * s, y + gAns.height + 14f * s, 12f * s, 12f * s, pen)
+c.save(); c.translate(gx + 10f * s, y); gAns.draw(c); c.restore()
+if (d.fig.startsWith("G|")) drawTri(c, 30f * s, top + 8f * s, gx - 60f * s, gFigH) else figure(c, figKind, 30f * s + (gx - 60f * s) / 2f, top + 8f * s + gFigH * 0.6f)
+}
+private fun drawTri(c: Canvas, x0: Float, y0: Float, w: Float, h: Float) {
+val p = d.fig.split("|")
+if (p.size < 6) return
+val nm = p[1]
+val co = p[2].split(";").map { it.toFloat() }
+if (co.size < 6) return
+val sl = p[3].split(";")
+val al = p[4].split(";")
+val rt = p[5].trim().toInt()
+val minx = minOf(co[0], co[2], co[4])
+val maxx = maxOf(co[0], co[2], co[4])
+val miny = minOf(co[1], co[3], co[5])
+val maxy = maxOf(co[1], co[3], co[5])
+val bw = maxOf(maxx - minx, 0.001f)
+val bh = maxOf(maxy - miny, 0.001f)
+val pad = 75f * s
+val sc = minOf((w - 2 * pad) / bw, (h - 2 * pad) / bh)
+val offx = x0 + (w - bw * sc) / 2f
+val offy = y0 + (h - bh * sc) / 2f
+val vx = FloatArray(3) { offx + (co[2 * it] - minx) * sc }
+val vy = FloatArray(3) { offy + (maxy - co[2 * it + 1]) * sc }
+poly(c, vx[0], vy[0], vx[1], vy[1], vx[2], vy[2])
+val cx0 = (vx[0] + vx[1] + vx[2]) / 3f
+val cy0 = (vy[0] + vy[1] + vy[2]) / 3f
+for (i in 0..2) {
+val dx = vx[i] - cx0
+val dy = vy[i] - cy0
+val dl = maxOf(Math.hypot(dx.toDouble(), dy.toDouble()).toFloat(), 1f)
+ctr(c, nm.substring(i, i + 1), vx[i] + dx / dl * 38f * s, vy[i] + dy / dl * 38f * s, 40f, true)
+val av = al.getOrElse(i) { "" }
+if (av.isNotEmpty()) ctr(c, av, vx[i] - dx / dl * 70f * s, vy[i] - dy / dl * 70f * s, 30f)
+val j = (i + 1) % 3
+val k = (i + 2) % 3
+val mx = (vx[j] + vx[k]) / 2f
+val my = (vy[j] + vy[k]) / 2f
+val ex = mx - cx0
+val ey = my - cy0
+val el = maxOf(Math.hypot(ex.toDouble(), ey.toDouble()).toFloat(), 1f)
+val sv = sl.getOrElse(i) { "" }
+if (sv.isNotEmpty()) ctr(c, sv, mx + ex / el * 34f * s, my + ey / el * 34f * s, 34f, sv == "?")
+}
+if (rt in 0..2) {
+val j = (rt + 1) % 3
+val k = (rt + 2) % 3
+val ux = vx[j] - vx[rt]
+val uy = vy[j] - vy[rt]
+val ul = maxOf(Math.hypot(ux.toDouble(), uy.toDouble()).toFloat(), 1f)
+val wx = vx[k] - vx[rt]
+val wy = vy[k] - vy[rt]
+val wl = maxOf(Math.hypot(wx.toDouble(), wy.toDouble()).toFloat(), 1f)
+val m = 30f * s
+val p1x = vx[rt] + ux / ul * m
+val p1y = vy[rt] + uy / ul * m
+val p2x = vx[rt] + wx / wl * m
+val p2y = vy[rt] + wy / wl * m
+c.drawLine(p1x, p1y, p1x + wx / wl * m, p1y + wy / wl * m, thin)
+c.drawLine(p2x, p2y, p1x + wx / wl * m, p1y + wy / wl * m, thin)
+}
 }
 fun render(): Bitmap {
 val b = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -159,7 +254,8 @@ c.drawLine(ax + (bx - ax) * t1, ay + (by - ay) * t1, ax + (bx - ax) * t2, ay + (
 }
 }
 private fun lbl(c: Canvas, t: String, x: Float, y: Float) {
-txt(c, t, x, y, 30f)
+val v = vals[t]
+txt(c, if (v == null) t else if (v == "?") t + " = ?" else v, x, y, 30f)
 }
 private fun figure(c: Canvas, kind: String, cx: Float, gy: Float) {
 when (kind) {
