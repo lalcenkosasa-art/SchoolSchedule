@@ -124,8 +124,14 @@ class TabIconView(context: Context, private val kind: Int) : View(context) {
                 c.drawCircle(s * 0.5f, s * 0.81f, s * 0.06f, p)
                 c.drawCircle(s * 0.5f, s * 0.19f, s * 0.04f, p)
             }
-            else -> {
-                for (i in 0..2) {
+            5 -> {
+c.drawLine(s * 0.50f, s * 0.14f, s * 0.50f, s * 0.46f, p)
+c.drawLine(s * 0.34f, s * 0.30f, s * 0.66f, s * 0.30f, p)
+c.drawLine(s * 0.22f, s * 0.64f, s * 0.78f, s * 0.64f, p)
+c.drawLine(s * 0.22f, s * 0.84f, s * 0.78f, s * 0.84f, p)
+}
+else -> {
+for (i in 0..2) {
                     val y = s * (0.28f + i * 0.22f)
                     p.style = Paint.Style.FILL
                     c.drawCircle(s * 0.2f, y, s * 0.05f, p)
@@ -216,6 +222,7 @@ class GlassTabBar(
         "Неделя", "Месяц" -> 1
         "Вид" -> 2
         "Перемены" -> 4
+"Решить" -> 5
         else -> 3
     }
 
