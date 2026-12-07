@@ -286,6 +286,7 @@ al[i] = (given[3 + i] && i != right) ? deg(st.a[i]) : "";
 if (target.equals("side") && !given[tIdx]) sl[tIdx] = "?";
 if (target.equals("angle") && !given[3 + tIdx]) al[tIdx] = "?";
 out.fig = figure(main, sl, al);
+if (target.equals("h") || target.equals("m") || target.equals("l")) out.fig += "|" + target + "," + tIdx + "," + footName(tIdx, target) + "," + ((target.equals("h") ? "h" : target.equals("m") ? "m" : "l") + N[tIdx]);
 return out;
 }
 private static String findText(String target, int i) {
@@ -296,8 +297,44 @@ case "R": return "R (описанной окружности) — ?";
 case "r": return "r (вписанной окружности) — ?";
 case "side": return side(i) + " — ?";
 case "angle": return "∠" + N[i] + " — ?";
+case "h": return "высота " + N[i] + cevFoot(i, target) + " — ?";
+case "m": return "медиана " + N[i] + cevFoot(i, target) + " — ?";
+case "l": return "биссектриса " + N[i] + cevFoot(i, target) + " — ?";
 default: return "неизвестные стороны и углы";
 }
+}
+private static String cevFoot(int i, String t) {
+return String.valueOf(footName(i, t));
+}
+private static String footName(int i, String t) {
+String c = t.equals("h") ? "H" : t.equals("m") ? "M" : "L";
+for (int k = 0; k < 3; k++) if (N[k].equals(c)) c = "D";
+return c;
+}
+private static String cevian(St s, String t, int i, List<String> steps) {
+int j = (i + 1) % 3, k = (i + 2) % 3;
+double a = s.s[i], b = s.s[j], c = s.s[k];
+String foot = footName(i, t);
+String nm = (t.equals("h") ? "h" : t.equals("m") ? "m" : "l") + N[i];
+String nl = N[i] + foot;
+double v;
+if (t.equals("h")) {
+double sq = 0.5 * b * c * Math.sin(rad(s.a[i]));
+steps.add("Площадь: S = ½·" + side(k) + "·" + side(j) + "·sin " + N[i] + " = ½·" + f(c) + "·" + f(b) + "·" + f4(Math.sin(rad(s.a[i]))) + " = " + f(sq));
+v = 2 * sq / a;
+steps.add("Высота к стороне " + side(i) + ": " + nm + " = 2S : " + side(i) + " = 2·" + f(sq) + " : " + f(a) + " = " + f(v));
+} else if (t.equals("m")) {
+double q = 2 * b * b + 2 * c * c - a * a;
+v = 0.5 * Math.sqrt(q);
+steps.add("Формула медианы: " + nm + " = ½·√(2·" + side(j) + "² + 2·" + side(k) + "² − " + side(i) + "²)");
+steps.add(nm + " = ½·√(2·" + f(b) + "² + 2·" + f(c) + "² − " + f(a) + "²) = ½·√" + f(q) + " = " + f(v));
+} else {
+double q = b * c * (1 - a * a / ((b + c) * (b + c)));
+v = Math.sqrt(q);
+steps.add("Формула биссектрисы: " + nm + " = √(" + side(j) + "·" + side(k) + "·(1 − " + side(i) + "²:(" + side(j) + "+" + side(k) + ")²))");
+steps.add(nm + " = √(" + f(b) + "·" + f(c) + "·(1 − " + f(a) + "²:(" + f(b) + "+" + f(c) + ")²)) = √" + f(q) + " = " + f(v));
+}
+return nm + " = " + f(v);
 }
 private static String answer(St s, String target, int i, List<String> steps) {
 double a = s.s[0], b = s.s[1], c = s.s[2];
@@ -309,6 +346,7 @@ double p = a + b + c;
 steps.add("P = " + side(0) + " + " + side(1) + " + " + side(2) + " = " + f(a) + " + " + f(b) + " + " + f(c) + " = " + f(p));
 return "P = " + f(p);
 }
+case "h": case "m": case "l": return cevian(s, target, i, steps);
 case "area": return areaStep(s, steps);
 case "R": {
 double r = a / (2 * Math.sin(rad(s.a[0])));
