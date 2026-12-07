@@ -55,9 +55,22 @@ private val HELP = listOf(
 "M(H2SO4)", "масса 2 моль NaOH", "сколько моль в 40 г NaOH"
 ),
 "Физика, проценты, единицы" to listOf(
-"найти v если s=100, t=5", "36 км/ч в м/с", "15% от 240", "255 в двоичной", "НОД 24 и 36"
+"найти F если m=2 a=3", "масса 2 кг ускорение 3 найти силу", "найти I если U=12 R=4", "найти T если l=1", "найти E если f=5e14",
+"36 км/ч в м/с", "15% от 240", "255 в двоичной", "НОД 24 и 36"
 )
 )
+private fun showFormulas() {
+resultBox.removeAllViews()
+val c = card()
+c.addView(label("Формулы физики 7–11 классов", 15f, Color.WHITE, true), lp())
+c.addView(
+label("Можно искать любую величину: найти <буква> если <известные величины>. Нажми «Решить».", 12f, Color.argb(190, 255, 255, 255)),
+lp(4)
+)
+for (line in Physics.catalog()) c.addView(label(line, 12f, Color.argb(225, 255, 255, 255)), lp(8))
+resultBox.addView(c, lp())
+scrollRef.smoothScrollTo(0, 0)
+}
 private fun exampleChip(ex: String): View = TextView(this).apply {
 text = ex
 textSize = 14f
@@ -168,6 +181,15 @@ label(
 12f, soft
 ), lp(10)
 )
+helpBody.addView(
+label(
+"Физика: «найти F если m=2 a=3» или словами «масса 2 кг ускорение 3 найти силу». " +
+"Постоянные (g, G, K, C, h, R, k) подставляются сами. Решается относительно любой величины, " +
+"а если одной формулы мало — собирается цепочка из нескольких.",
+12f, soft
+), lp(8)
+)
+helpBody.addView(button("📚 Все формулы физики (7–11 класс)", accent) { showFormulas() }, lp(10))
 for ((title, items) in HELP) {
 helpBody.addView(label(title, 14f, Color.WHITE, true), lp(12))
 for (ex in items) helpBody.addView(exampleChip(ex), lp(6))
