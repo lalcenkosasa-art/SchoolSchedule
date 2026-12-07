@@ -34,6 +34,7 @@
         <activity android:name=".NotebookActivity" android:exported="false" />
         <activity android:name=".AlgebraActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".HintsActivity" android:exported="false" />
+        <activity android:name=".GeoActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".CameraActivity"
             android:exported="false" />
