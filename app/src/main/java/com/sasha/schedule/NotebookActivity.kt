@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -140,6 +141,26 @@ private fun battery(c: Canvas, x: Float, y: Float) {
 c.drawLine(x - 30f * s, y - 12f * s, x + 30f * s, y - 12f * s, thin)
 c.drawLine(x - 16f * s, y + 8f * s, x + 16f * s, y + 8f * s, pen)
 }
+private fun poly(c: Canvas, vararg p: Float) {
+val path = Path()
+path.moveTo(p[0], p[1])
+var i = 2
+while (i < p.size) { path.lineTo(p[i], p[i + 1]); i += 2 }
+path.close()
+c.drawPath(path, pen)
+}
+private fun dash(c: Canvas, ax: Float, ay: Float, bx: Float, by: Float) {
+val len = Math.hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat()
+val n = maxOf((len / (14f * s)).toInt(), 1)
+for (i in 0 until n) {
+val t1 = i.toFloat() / n
+val t2 = (i + 0.5f) / n
+c.drawLine(ax + (bx - ax) * t1, ay + (by - ay) * t1, ax + (bx - ax) * t2, ay + (by - ay) * t2, thin)
+}
+}
+private fun lbl(c: Canvas, t: String, x: Float, y: Float) {
+txt(c, t, x, y, 30f)
+}
 private fun figure(c: Canvas, kind: String, cx: Float, gy: Float) {
 when (kind) {
 "grav" -> {
@@ -270,6 +291,111 @@ txt(c, "t", ox + 340f * s, oy + 8f * s, 30f)
 txt(c, "v", ox + 14f * s, oy - 255f * s, 30f)
 c.drawLine(ox, oy - 70f * s, ox + 300f * s, oy - 220f * s, pen)
 txt(c, "u", ox - 34f * s, oy - 90f * s, 28f)
+}
+"rtri" -> {
+poly(c, cx - 150f * s, gy + 60f * s, cx + 150f * s, gy + 60f * s, cx - 150f * s, gy - 140f * s)
+c.drawRect(cx - 150f * s, gy + 36f * s, cx - 126f * s, gy + 60f * s, thin)
+lbl(c, "a", cx, gy + 70f * s)
+lbl(c, "b", cx - 190f * s, gy - 40f * s)
+lbl(c, "c", cx + 20f * s, gy - 70f * s)
+}
+"tri_h" -> {
+poly(c, cx - 170f * s, gy + 60f * s, cx + 170f * s, gy + 60f * s, cx - 40f * s, gy - 150f * s)
+dash(c, cx - 40f * s, gy - 150f * s, cx - 40f * s, gy + 60f * s)
+lbl(c, "a", cx, gy + 70f * s)
+lbl(c, "h", cx - 25f * s, gy - 50f * s)
+}
+"tri_abc" -> {
+poly(c, cx - 170f * s, gy + 60f * s, cx + 170f * s, gy + 60f * s, cx - 40f * s, gy - 150f * s)
+lbl(c, "a", cx, gy + 70f * s)
+lbl(c, "b", cx - 150f * s, gy - 60f * s)
+lbl(c, "c", cx + 75f * s, gy - 60f * s)
+}
+"rect", "rectd" -> {
+c.drawRect(cx - 150f * s, gy - 100f * s, cx + 150f * s, gy + 60f * s, pen)
+lbl(c, "a", cx, gy + 70f * s)
+lbl(c, "b", cx + 160f * s, gy - 40f * s)
+if (kind == "rectd") {
+dash(c, cx - 150f * s, gy + 60f * s, cx + 150f * s, gy - 100f * s)
+lbl(c, "d", cx - 40f * s, gy - 60f * s)
+}
+}
+"square" -> {
+c.drawRect(cx - 90f * s, gy - 100f * s, cx + 90f * s, gy + 80f * s, pen)
+lbl(c, "a", cx - 8f * s, gy + 90f * s)
+lbl(c, "a", cx + 100f * s, gy - 30f * s)
+}
+"para" -> {
+poly(c, cx - 170f * s, gy + 60f * s, cx + 100f * s, gy + 60f * s, cx + 170f * s, gy - 110f * s, cx - 100f * s, gy - 110f * s)
+dash(c, cx - 100f * s, gy - 110f * s, cx - 100f * s, gy + 60f * s)
+lbl(c, "a", cx - 30f * s, gy + 70f * s)
+lbl(c, "h", cx - 90f * s, gy - 40f * s)
+}
+"rhomb" -> {
+poly(c, cx, gy - 150f * s, cx + 150f * s, gy - 20f * s, cx, gy + 110f * s, cx - 150f * s, gy - 20f * s)
+dash(c, cx - 150f * s, gy - 20f * s, cx + 150f * s, gy - 20f * s)
+dash(c, cx, gy - 150f * s, cx, gy + 110f * s)
+lbl(c, "d", cx + 50f * s, gy - 65f * s)
+lbl(c, "e", cx + 10f * s, gy + 40f * s)
+}
+"trap" -> {
+poly(c, cx - 170f * s, gy + 60f * s, cx + 170f * s, gy + 60f * s, cx + 90f * s, gy - 110f * s, cx - 60f * s, gy - 110f * s)
+dash(c, cx - 60f * s, gy - 110f * s, cx - 60f * s, gy + 60f * s)
+lbl(c, "b", cx, gy + 70f * s)
+lbl(c, "a", cx + 10f * s, gy - 160f * s)
+lbl(c, "h", cx - 50f * s, gy - 30f * s)
+}
+"circle", "circled" -> {
+c.drawCircle(cx, gy - 20f * s, 130f * s, pen)
+c.drawCircle(cx, gy - 20f * s, 5f * s, fill)
+if (kind == "circle") {
+c.drawLine(cx, gy - 20f * s, cx + 130f * s, gy - 20f * s, pen)
+lbl(c, "r", cx + 55f * s, gy - 65f * s)
+} else {
+c.drawLine(cx - 130f * s, gy - 20f * s, cx + 130f * s, gy - 20f * s, pen)
+lbl(c, "d", cx - 8f * s, gy - 65f * s)
+}
+}
+"cyl" -> {
+c.drawOval(RectF(cx - 100f * s, gy - 170f * s, cx + 100f * s, gy - 110f * s), pen)
+c.drawArc(RectF(cx - 100f * s, gy + 30f * s, cx + 100f * s, gy + 90f * s), 0f, 180f, false, pen)
+c.drawLine(cx - 100f * s, gy - 140f * s, cx - 100f * s, gy + 60f * s, pen)
+c.drawLine(cx + 100f * s, gy - 140f * s, cx + 100f * s, gy + 60f * s, pen)
+dash(c, cx, gy - 140f * s, cx + 100f * s, gy - 140f * s)
+lbl(c, "r", cx + 35f * s, gy - 135f * s)
+lbl(c, "h", cx + 115f * s, gy - 40f * s)
+}
+"cone" -> {
+c.drawLine(cx, gy - 170f * s, cx - 110f * s, gy + 40f * s, pen)
+c.drawLine(cx, gy - 170f * s, cx + 110f * s, gy + 40f * s, pen)
+c.drawOval(RectF(cx - 110f * s, gy + 10f * s, cx + 110f * s, gy + 70f * s), pen)
+dash(c, cx, gy - 170f * s, cx, gy + 40f * s)
+dash(c, cx, gy + 40f * s, cx + 110f * s, gy + 40f * s)
+lbl(c, "h", cx + 8f * s, gy - 80f * s)
+lbl(c, "r", cx + 40f * s, gy + 44f * s)
+lbl(c, "l", cx + 70f * s, gy - 90f * s)
+}
+"cube", "box" -> {
+val w = if (kind == "cube") 160f else 180f
+val dpt = 50f
+c.drawRect(cx - 130f * s, gy - 50f * s, cx - 130f * s + w * s, gy + 100f * s, pen)
+c.drawRect(cx - 130f * s + dpt * s, gy - 50f * s - dpt * s, cx - 130f * s + w * s + dpt * s, gy + 100f * s - dpt * s, pen)
+c.drawLine(cx - 130f * s, gy - 50f * s, cx - 130f * s + dpt * s, gy - 50f * s - dpt * s, pen)
+c.drawLine(cx - 130f * s + w * s, gy - 50f * s, cx - 130f * s + (w + dpt) * s, gy - 50f * s - dpt * s, pen)
+c.drawLine(cx - 130f * s, gy + 100f * s, cx - 130f * s + dpt * s, gy + 100f * s - dpt * s, pen)
+c.drawLine(cx - 130f * s + w * s, gy + 100f * s, cx - 130f * s + (w + dpt) * s, gy + 100f * s - dpt * s, pen)
+lbl(c, "a", cx - 40f * s, gy + 106f * s)
+if (kind == "box") {
+lbl(c, "c", cx - 170f * s, gy + 20f * s)
+lbl(c, "b", cx + 70f * s, gy - 110f * s)
+}
+}
+"sphere" -> {
+c.drawCircle(cx, gy - 20f * s, 120f * s, pen)
+c.drawArc(RectF(cx - 120f * s, gy - 60f * s, cx + 120f * s, gy + 20f * s), 0f, 180f, false, thin)
+c.drawLine(cx, gy - 20f * s, cx + 120f * s, gy - 20f * s, pen)
+c.drawCircle(cx, gy - 20f * s, 5f * s, fill)
+lbl(c, "r", cx + 50f * s, gy - 65f * s)
 }
 "fall" -> {
 c.drawCircle(cx, gy - 190f * s, 22f * s, pen)
