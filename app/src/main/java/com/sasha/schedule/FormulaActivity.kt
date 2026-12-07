@@ -361,12 +361,14 @@ box.removeAllViews()
 val vals = LinkedHashMap<String, String>()
 val notes = ArrayList<String>()
 val missing = ArrayList<String>()
+val dadoRows = ArrayList<String>()
+val siRows = ArrayList<String>()
 for (v in info.vars) {
 val sym = v[0]
 if (sym == target) continue
 val raw = fields[sym]!!.text.toString().trim()
 if (raw.isEmpty()) {
-if (v[3].isEmpty()) missing.add(sym)
+if (v[3].isEmpty()) missing.add(sym) else { dadoRows.add("$sym = " + nice(v[3]) + " " + v[2]); siRows.add("") }
 continue
 }
 val pick = unitPick[sym] ?: 0
@@ -380,7 +382,13 @@ return
 }
 notes.add("Переводим в СИ: $sym = $raw ${a.name} = $si ${v[2]}")
 vals[sym] = si
-} else vals[sym] = raw
+dadoRows.add("$sym = " + nice(raw) + " " + a.name)
+siRows.add(nice(si) + " " + v[2])
+} else {
+vals[sym] = raw
+dadoRows.add("$sym = " + nice(raw) + " " + v[2])
+siRows.add("")
+}
 }
 if (missing.isNotEmpty()) {
 showResult(Result.err("Впиши числа для: " + missing.joinToString(", ")))
@@ -388,13 +396,64 @@ return
 }
 try {
 val r = Physics.solveFormula(info.index, target, vals, decimals)
+val nb = if (r.error) null else buildNotebook(info, r, dadoRows, siRows)
 if (!r.error) r.steps.addAll(0, notes)
-showResult(r)
+showResult(r, nb)
 } catch (e: Exception) {
 showResult(Result.err("Ошибка расчёта: " + (e.message ?: e.javaClass.simpleName)))
 }
 }
-private fun showResult(r: Result) {
+private fun nice(t: String): String {
+val m = Regex("^(-?[0-9.,]+)[eE]([+-]?[0-9]+)$").find(t.trim())
+val base = (if (m != null) m.groupValues[1] else t.trim()).replace('.', ',')
+if (m == null) return base
+val sup = m.groupValues[2].trimStart('+').map { ch -> if (ch == '-') '⁻' else "⁰¹²³⁴⁵⁶⁷⁸⁹"[ch - '0'] }.joinToString("")
+return base + "·10" + sup
+}
+private fun figureFor(i: Int): String = when (i) {
+2 -> "grav"
+3, 17 -> "hook"
+4 -> "fric"
+7 -> "arch"
+13 -> "lever"
+33 -> "force"
+5 -> "press"
+64, 65, 67, 68, 69, 70, 71, 74 -> "ohm"
+72 -> "series"
+73 -> "parallel"
+0, 22 -> "guni"
+18, 19, 20, 21 -> "gacc"
+24, 25, 26 -> "fall"
+else -> ""
+}
+private fun buildNotebook(info: Physics.Info, r: Result, dado: List<String>, si: List<String>): NotebookData {
+val dec = Regex("(?<=\\d)\\.(?=\\d)")
+val steps = ArrayList<String>()
+for (st in r.steps) {
+if (st.startsWith("Переводим в СИ") || st.startsWith("Единицы:")) continue
+var t = st
+if (t.startsWith("Формула — ")) {
+val k = t.indexOf(": ")
+if (k >= 0) t = t.substring(k + 2)
+}
+t = t.removePrefix("Подставляем числа: ")
+steps.add(dec.replace(t, ","))
+}
+val ans = dec.replace(r.answer.replace(Regex("\\s*\\([^()]*=[^()]*\\)\\s*$"), ""), ",")
+return NotebookData("Тема: " + info.title, dado, si, "$target — ?", steps, ans, figureFor(info.index))
+}
+private fun openNotebook(nb: NotebookData) {
+val it = android.content.Intent(this, NotebookActivity::class.java)
+it.putExtra("task", nb.task)
+it.putStringArrayListExtra("dado", ArrayList(nb.dado))
+it.putStringArrayListExtra("si", ArrayList(nb.si))
+it.putExtra("find", nb.find)
+it.putStringArrayListExtra("steps", ArrayList(nb.steps))
+it.putExtra("answer", nb.answer)
+it.putExtra("fig", nb.fig)
+startActivity(it)
+}
+private fun showResult(r: Result, nb: NotebookData? = null) {
 val box = resultBox ?: return
 box.removeAllViews()
 if (r.steps.isNotEmpty()) box.addView(label(r.steps.joinToString("\n"), 15f, Color.WHITE), lp(6))
@@ -416,6 +475,7 @@ val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 cm.setPrimaryClip(ClipData.newPlainText("solution", r.text()))
 Toast.makeText(this, "Скопировано", Toast.LENGTH_SHORT).show()
 }, lp(10))
+if (nb != null) box.addView(button("📓 Оформление в тетрадь", Color.argb(130, 60, 200, 110)) { openNotebook(nb) }, lp(10))
 }
 }
 }
