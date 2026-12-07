@@ -121,6 +121,7 @@ setOnClickListener { onClick() }
 override fun onCreate(savedInstanceState: Bundle?) {
 super.onCreate(savedInstanceState)
 style = Settings.load(this)
+        Physics.setG(if (getSharedPreferences("solver", MODE_PRIVATE).getBoolean("g10", true)) "10" else "9.8")
 val soft = Color.argb(190, 255, 255, 255)
 val accent = Color.argb(110, 255, 255, 255)
 val root = FrameLayout(this)
