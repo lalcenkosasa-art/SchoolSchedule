@@ -36,6 +36,7 @@ private lateinit var input: EditText
 private lateinit var resultBox: LinearLayout
 private lateinit var style: Style
 private var token = 0
+private var lastOffline = ""
 private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 private fun lp(top: Int = 0) =
 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -118,31 +119,18 @@ inputCard.addView(button("Решить", Color.argb(200, 60, 130, 255)) { solve(
 col.addView(inputCard, lp(14))
 resultBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 col.addView(resultBox, lp(14))
-// Необязательный сервер с ИИ
+// Спросить у ИИ: задача копируется, открывается выбранный сервис
 val aiCard = card()
-aiCard.addView(label("Умный режим (необязательно)", 15f, Color.WHITE, true), lp())
+aiCard.addView(label("Спросить у ИИ", 15f, Color.WHITE, true), lp())
 aiCard.addView(
 label(
-"Если указать адрес своего сервера с ИИ, то при наличии интернета ответ будет уточняться. " +
-"Без интернета или без адреса всё считается на телефоне.", 12f, soft
+"Нажми на сервис: задача и решение скопируются, сервис откроется — останется нажать «вставить».",
+12f, soft
 ), lp(4)
 )
-val url = EditText(this).apply {
-hint = "https://…"
-setHintTextColor(Color.argb(120, 255, 255, 255))
-setTextColor(Color.WHITE)
-textSize = 14f
-setSingleLine(true)
-inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-setText(AiClient.url(this@SolverActivity))
-setPadding(dp(12), dp(8), dp(12), dp(8))
-background = glass(12, 30)
-}
-aiCard.addView(url, lp(8))
-aiCard.addView(button("Сохранить адрес", accent) {
-AiClient.setUrl(this, url.text.toString())
-Toast.makeText(this, "Сохранено", Toast.LENGTH_SHORT).show()
-}, lp(8))
+aiCard.addView(button("Алиса", accent) { askService("https://alice.yandex.ru") }, lp(8))
+aiCard.addView(button("GigaChat", accent) { askService("https://giga.chat") }, lp(8))
+aiCard.addView(button("ChatGPT", accent) { askService("https://chatgpt.com") }, lp(8))
 col.addView(aiCard, lp(14))
 }
 // ---------- ввод ----------
@@ -252,6 +240,7 @@ runOnUiThread {
 if (my != token || isFinishing) return@runOnUiThread
 showResults(results)
 val offlineText = results.joinToString("\n\n") { it.second?.text() ?: "" }.trim()
+lastOffline = offlineText
 askAi(my, q, offlineText)
 }
 }, "solver", 32L * 1024 * 1024).start()
@@ -312,6 +301,22 @@ c.addView(label(a, 15f, Color.WHITE), lp(6))
 c.addView(button("Скопировать", Color.argb(90, 255, 255, 255)) { copy(a) }, lp(10))
 resultBox.addView(c, lp(10))
 }
+}
+}
+private fun askService(url: String) {
+val q = input.text.toString().trim()
+var text = q
+val own = lastOffline
+if (own.isNotEmpty()) text += "\n\nМоё решение:\n" + own
+if (text.isNotEmpty()) {
+val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+cm.setPrimaryClip(ClipData.newPlainText("задача", "Реши и объясни по шагам:\n$text"))
+Toast.makeText(this, "Задача скопирована — нажми «вставить»", Toast.LENGTH_LONG).show()
+}
+try {
+startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+} catch (e: Exception) {
+Toast.makeText(this, "Не удалось открыть сервис", Toast.LENGTH_SHORT).show()
 }
 }
 private fun copy(text: String) {
