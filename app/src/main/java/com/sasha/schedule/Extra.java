@@ -25,6 +25,7 @@ if ((r = comb(s)) != null) return r;
 if ((r = prog(s, low)) != null) return r;
 if ((r = react(s)) != null) return r;
 if ((r = moles(s, low)) != null) return r;
+if ((r = physWords(s, low)) != null) return r;
 } catch (RuntimeException e) {
 return null;
 }
@@ -502,5 +503,43 @@ return r.ans(Misc.fmt(Math.rint(n * 6.02 * 1e6) / 1e6) + "·10²³ частиц"
 }
 }
 return null;
+}
+// ------------------------------------------------------------------ физика словами
+private static final String[][] PW = {
+{"сил[аыуе]?\\s+тока", "I"}, {"сопротивлен", "R"}, {"напряжен", "U"}, {"скорост", "v"},
+{"пут[ьи]|расстояни", "s"}, {"врем", "t"}, {"масс", "m"}, {"ускорен", "a"}, {"импульс", "p"},
+{"давлен", "p"}, {"высот", "h"}, {"работ", "A"}, {"мощност", "N"}, {"площад", "S"},
+{"плотност", "ρ"}, {"объ[её]м", "V"}, {"заряд", "q"}, {"частот", "f"}, {"период", "T"},
+{"[жж]ёсткост|жесткост", "k"}, {"удлинен|растяжен", "x"}, {"радиус", "r"}, {"энерги", "E"},
+{"сил[аыуе]", "F"}
+};
+private static Result physWords(String s, String low) {
+Matcher trig = Pattern.compile("(?:найти|найди\\S*|определи\\S*|вычисли\\S*|чему\\s+равн\\S*)").matcher(low);
+if (!trig.find()) return null;
+String tail = low.substring(trig.end());
+String target = null;
+int best = Integer.MAX_VALUE;
+for (String[] p : PW) {
+Matcher m = Pattern.compile("(?<!\\p{L})(?:" + p[0] + ")").matcher(tail);
+if (m.find() && m.start() < best) {
+best = m.start();
+target = p[1];
+}
+}
+if (target == null) return null;
+StringBuilder given = new StringBuilder();
+java.util.Set<String> seen = new java.util.HashSet<>();
+for (String[] p : PW) {
+if (p[1].equals(target) || seen.contains(p[1])) continue;
+Matcher m = Pattern.compile("(?<!\\p{L})(?:" + p[0] + ")\\p{L}*\\s*(?:равн\\p{L}*|=|—|-|:)?\\s*(-?\\d+(?:[.,]\\d+)?)").matcher(low);
+if (m.find()) {
+seen.add(p[1]);
+given.append(' ').append(p[1]).append('=').append(m.group(1).replace(',', '.'));
+}
+}
+if (given.length() == 0) return null;
+Result r = Solver.solve("найти " + target + " если" + given);
+if (r != null && !r.error) r.steps.add(0, "Числа подставляем в единицах СИ (м, с, кг, Н, Дж, Вт, Па, В, А, Ом)");
+return r;
 }
 }
