@@ -267,7 +267,7 @@ class GeoBuildActivity : Activity() {
         }
         formBox.addView(c, lp(12))
 
-        val labels = listOf(sideName(0), sideName(1), sideName(2), "∠" + names[0], "∠" + names[1], "∠" + names[2], "Площадь", "Периметр", "R описанной", "r вписанной")
+        val labels = listOf(sideName(0), sideName(1), sideName(2), "∠" + names[0], "∠" + names[1], "∠" + names[2], "Площадь", "Периметр", "R описанной", "r вписанной", "Высота из " + names[0], "Высота из " + names[1], "Высота из " + names[2], "Медиана из " + names[0], "Медиана из " + names[1], "Медиана из " + names[2], "Биссектриса из " + names[0], "Биссектриса из " + names[1], "Биссектриса из " + names[2])
         formBox.addView(chips("Что найти", labels, tsel) {
             tsel = it
             rebuild()
@@ -307,7 +307,10 @@ class GeoBuildActivity : Activity() {
             tsel == 6 -> target = "area"
             tsel == 7 -> target = "perim"
             tsel == 8 -> target = "R"
-            else -> target = "r"
+            tsel == 9 -> target = "r"
+            tsel < 13 -> { target = "h"; tIdx = tsel - 10 }
+            tsel < 16 -> { target = "m"; tIdx = tsel - 13 }
+            else -> { target = "l"; tIdx = tsel - 16 }
         }
         val rightIdx = if (prop == 1) vertex else -1
         var task = "Треугольник " + names[0] + names[1] + names[2]
