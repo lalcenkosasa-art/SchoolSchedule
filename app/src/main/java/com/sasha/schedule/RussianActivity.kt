@@ -382,7 +382,7 @@ class RussianActivity : Activity() {
                 done(null)
                 return
             }
-            session.getSuggestions(Array(words.size) { TextInfo(words[it]) }, 1)
+            session.getSuggestions(Array(words.size) { TextInfo(words[it]) }, 1, false)
             handler.postDelayed({
                 if (!finished) {
                     finished = true
