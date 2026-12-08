@@ -169,6 +169,7 @@ inputCard.addView(button("Решить", Color.argb(200, 60, 130, 255)) { solve(
         inputCard.addView(button("🧮 Физика по формуле (выбрать и посчитать)", Color.argb(110, 255, 255, 255)) { startActivity(Intent(this, FormulaActivity::class.java)) }, lp(8))
         inputCard.addView(button("📐 Алгебра: шаблоны задач (вписать числа)", Color.argb(110, 255, 255, 255)) { startActivity(Intent(this, AlgebraActivity::class.java)) }, lp(8))
         inputCard.addView(button("🔤 Английский: перевод слов и предложений", Color.argb(110, 255, 255, 255)) { startActivity(Intent(this, TranslateActivity::class.java)) }, lp(8))
+        inputCard.addView(button("📝 Русский язык: проверка и вставка букв/знаков", Color.argb(110, 255, 255, 255)) { startActivity(Intent(this, RussianActivity::class.java)) }, lp(8))
 col.addView(inputCard, lp(14))
 val helpCard = card()
 val helpBody = LinearLayout(this).apply {
