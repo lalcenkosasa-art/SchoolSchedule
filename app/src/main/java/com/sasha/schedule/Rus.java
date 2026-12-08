@@ -59,7 +59,7 @@ public final class Rus {
     private static final Set<String> CONTRAST = set("но", "а");
 
     private static final Set<String> INTRO = set("конечно", "например", "наверное", "пожалуй", "безусловно", "разумеется", "кстати",
-        "во-первых", "во-вторых", "в-третьих", "по-моему", "по-твоему", "итак");
+        "во-первых", "во-вторых", "в-третьих", "по-моему", "по-твоему", "итак", "привет", "здравствуй", "здравствуйте");
 
     // ---------- проверка текста ----------
 
@@ -302,10 +302,19 @@ public final class Rus {
         return "Правило: чу — щу пиши с буквой «у».";
     }
 
+    /** Применить все исправления, в том числе запятые-подсказки. */
+    public static String applyAll(String text, List<Issue> issues) {
+        return apply(text, issues, false);
+    }
+
     /** Применить все безопасные исправления. */
     public static String applySafe(String text, List<Issue> issues) {
+        return apply(text, issues, true);
+    }
+
+    private static String apply(String text, List<Issue> issues, boolean onlySafe) {
         List<Issue> use = new ArrayList<>();
-        for (Issue i : issues) if (i.safe && i.repl != null) use.add(i);
+        for (Issue i : issues) if ((i.safe || !onlySafe) && i.repl != null) use.add(i);
         use.sort((a, b) -> Integer.compare(b.start, a.start));
         StringBuilder sb = new StringBuilder(text);
         int lastStart = Integer.MAX_VALUE;
