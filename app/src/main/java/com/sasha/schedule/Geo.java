@@ -286,7 +286,7 @@ al[i] = (given[3 + i] && i != right) ? deg(st.a[i]) : "";
 if (target.equals("side") && !given[tIdx]) sl[tIdx] = "?";
 if (target.equals("angle") && !given[3 + tIdx]) al[tIdx] = "?";
 out.fig = figure(main, sl, al);
-if (target.equals("h") || target.equals("m") || target.equals("l")) out.fig += "|" + target + "," + tIdx + "," + footName(tIdx, target) + "," + ((target.equals("h") ? "h" : target.equals("m") ? "m" : "l") + N[tIdx]);
+if (target.equals("h") || target.equals("m") || target.equals("l")) out.fig += "|" + target + "," + tIdx + "," + footName(tIdx, target) + "," + (N[tIdx] + footName(tIdx, target));
 return out;
 }
 private static String findText(String target, int i) {
@@ -315,8 +315,8 @@ private static String cevian(St s, String t, int i, List<String> steps) {
 int j = (i + 1) % 3, k = (i + 2) % 3;
 double a = s.s[i], b = s.s[j], c = s.s[k];
 String foot = footName(i, t);
-String nm = (t.equals("h") ? "h" : t.equals("m") ? "m" : "l") + N[i];
-String nl = N[i] + foot;
+String nm = N[i] + foot;
+String nl = nm;
 double v;
 if (t.equals("h")) {
 double sq = 0.5 * b * c * Math.sin(rad(s.a[i]));
