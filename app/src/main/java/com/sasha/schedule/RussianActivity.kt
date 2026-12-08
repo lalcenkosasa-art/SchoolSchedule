@@ -317,6 +317,23 @@ class RussianActivity : Activity() {
         for (line in r.notes) n.addView(label("• " + line, 13f, Color.WHITE).apply { tag = line }, lp(8))
         n.addView(label("Мой словарь небольшой (около 300 слов). Если слова нет, подберу по словарю телефона, а если и его нет — спроси ИИ.", 12f, soft), lp(10))
         resultBox.addView(n, lp(12))
+        val extra = Rus.check(r.text).filter { it.rule.isNotEmpty() && it.found != "конец текста" }
+        if (extra.isNotEmpty()) {
+            val x = card()
+            x.addView(label("Ещё заметил в тексте", 14f, Color.WHITE, true), lp())
+            for (i in extra) x.addView(label("• " + i.rule, 13f, Color.WHITE), lp(8))
+            x.addView(button("Поставить запятые и заглавные", accent) {
+                var s = resText.text.toString()
+                for (k in 0 until 4) {
+                    val nt = Rus.applyAll(s, Rus.check(s))
+                    if (nt == s) break
+                    s = nt
+                }
+                resText.text = s
+            }, lp(10))
+            x.addView(label("Запятые — по правилам, а не по смыслу: проверь глазами. Имена с заглавной буквы я не угадываю.", 12f, soft), lp(8))
+            resultBox.addView(x, lp(12))
+        }
         if (r.unsolved.isNotEmpty()) solveBySpell(r.unsolved.distinct(), resText, n, token)
     }
 
