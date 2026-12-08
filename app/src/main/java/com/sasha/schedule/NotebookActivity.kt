@@ -191,16 +191,48 @@ val offx = x0 + (w - bw * sc) / 2f
 val offy = y0 + (h - bh * sc) / 2f
 val vx = FloatArray(3) { offx + (co[2 * it] - minx) * sc }
 val vy = FloatArray(3) { offy + (maxy - co[2 * it + 1]) * sc }
+val fpx = if (hasCev) offx + (fxc - minx) * sc else 0f
+val fpy = if (hasCev) offy + (maxy - fyc) * sc else 0f
+val cvI = if (hasCev) cv[1].toInt() else -1
 poly(c, vx[0], vy[0], vx[1], vy[1], vx[2], vy[2])
 val cx0 = (vx[0] + vx[1] + vx[2]) / 3f
 val cy0 = (vy[0] + vy[1] + vy[2]) / 3f
+if (hasCev) {
+val cj = (cvI + 1) % 3
+val ck = (cvI + 2) % 3
+val dash = Paint(thin)
+dash.pathEffect = DashPathEffect(floatArrayOf(14f * s, 10f * s), 0f)
+c.drawLine(vx[cvI], vy[cvI], fpx, fpy, dash)
+val sx = vx[ck] - vx[cj]
+val sy = vy[ck] - vy[cj]
+val sl2 = maxOf(Math.hypot(sx.toDouble(), sy.toDouble()).toFloat(), 1f)
+val proj = ((fpx - vx[cj]) * sx + (fpy - vy[cj]) * sy) / sl2
+if (proj < 0f) c.drawLine(vx[cj], vy[cj], fpx, fpy, dash)
+if (proj > sl2) c.drawLine(vx[ck], vy[ck], fpx, fpy, dash)
+if (cv[0] == "h") {
+val dx = vx[cvI] - fpx
+val dy = vy[cvI] - fpy
+val dl = maxOf(Math.hypot(dx.toDouble(), dy.toDouble()).toFloat(), 1f)
+val q = 26f * s
+val ax = sx / sl2 * q
+val ay = sy / sl2 * q
+val bx = dx / dl * q
+val by = dy / dl * q
+c.drawLine(fpx + ax, fpy + ay, fpx + ax + bx, fpy + ay + by, thin)
+c.drawLine(fpx + bx, fpy + by, fpx + ax + bx, fpy + ay + by, thin)
+}
+}
 for (i in 0..2) {
 val dx = vx[i] - cx0
 val dy = vy[i] - cy0
 val dl = maxOf(Math.hypot(dx.toDouble(), dy.toDouble()).toFloat(), 1f)
 ctr(c, nm.substring(i, i + 1), vx[i] + dx / dl * 38f * s, vy[i] + dy / dl * 38f * s, 40f, true)
 val av = al.getOrElse(i) { "" }
-if (av.isNotEmpty()) ctr(c, av, vx[i] - dx / dl * 70f * s, vy[i] - dy / dl * 70f * s, 30f)
+if (av.isNotEmpty()) {
+val axp = vx[i] - dx / dl * 70f * s
+val ayp = vy[i] - dy / dl * 70f * s
+if (i == cvI) ctrBg(c, av, axp, ayp, 30f) else ctr(c, av, axp, ayp, 30f)
+}
 val j = (i + 1) % 3
 val k = (i + 2) % 3
 val mx = (vx[j] + vx[k]) / 2f
@@ -209,7 +241,20 @@ val ex = mx - cx0
 val ey = my - cy0
 val el = maxOf(Math.hypot(ex.toDouble(), ey.toDouble()).toFloat(), 1f)
 val sv = sl.getOrElse(i) { "" }
-if (sv.isNotEmpty()) ctr(c, sv, mx + ex / el * 34f * s, my + ey / el * 34f * s, 34f, sv == "?")
+if (sv.isNotEmpty()) {
+var px = mx + ex / el * 34f * s
+var py = my + ey / el * 34f * s
+if (hasCev && i == cvI && Math.hypot((fpx - mx).toDouble(), (fpy - my).toDouble()) < 90f * s) {
+val sdx = vx[k] - vx[j]
+val sdy = vy[k] - vy[j]
+val sdl = maxOf(Math.hypot(sdx.toDouble(), sdy.toDouble()).toFloat(), 1f)
+val tp0 = ((fpx - vx[j]) * sdx + (fpy - vy[j]) * sdy) / (sdl * sdl)
+val dirn = if (tp0 >= 0.5f) -1f else 1f
+px += dirn * sdx / sdl * 70f * s
+py += dirn * sdy / sdl * 70f * s
+}
+ctr(c, sv, px, py, 34f, sv == "?")
+}
 }
 if (rt in 0..2) {
 val j = (rt + 1) % 3
@@ -229,40 +274,27 @@ c.drawLine(p1x, p1y, p1x + wx / wl * m, p1y + wy / wl * m, thin)
 c.drawLine(p2x, p2y, p1x + wx / wl * m, p1y + wy / wl * m, thin)
 }
 if (hasCev) {
-val ci = cv[1].toInt()
-val cj = (ci + 1) % 3
-val ck = (ci + 2) % 3
-val fx = offx + (fxc - minx) * sc
-val fy = offy + (maxy - fyc) * sc
-val dash = Paint(thin)
-dash.pathEffect = DashPathEffect(floatArrayOf(14f * s, 10f * s), 0f)
-c.drawLine(vx[ci], vy[ci], fx, fy, dash)
-val sx = vx[ck] - vx[cj]
-val sy = vy[ck] - vy[cj]
-val sl2 = maxOf(Math.hypot(sx.toDouble(), sy.toDouble()).toFloat(), 1f)
-val proj = ((fx - vx[cj]) * sx + (fy - vy[cj]) * sy) / sl2
-if (proj < 0f) c.drawLine(vx[cj], vy[cj], fx, fy, dash)
-if (proj > sl2) c.drawLine(vx[ck], vy[ck], fx, fy, dash)
-val dx = vx[ci] - fx
-val dy = vy[ci] - fy
+val dx = vx[cvI] - fpx
+val dy = vy[cvI] - fpy
 val dl = maxOf(Math.hypot(dx.toDouble(), dy.toDouble()).toFloat(), 1f)
-if (cv[0] == "h") {
-val q = 26f * s
-val ax = sx / sl2 * q
-val ay = sy / sl2 * q
-val bx = dx / dl * q
-val by = dy / dl * q
-c.drawLine(fx + ax, fy + ay, fx + ax + bx, fy + ay + by, thin)
-c.drawLine(fx + bx, fy + by, fx + ax + bx, fy + ay + by, thin)
-}
-ctr(c, cv[2], fx - dx / dl * 36f * s, fy - dy / dl * 36f * s, 36f, true)
-val mx = (vx[ci] + fx) / 2f
-val my = (vy[ci] + fy) / 2f
+ctr(c, cv[2], fpx - dx / dl * 36f * s, fpy - dy / dl * 36f * s, 36f, true)
+val mx = (vx[cvI] + fpx) / 2f
+val my = (vy[cvI] + fpy) / 2f
 val nx = -dy / dl
 val ny = dx / dl
-val sgn = if (nx >= 0f) 1f else -1f
-ctr(c, cv[3] + " = ?", mx + sgn * nx * 52f * s, my + sgn * ny * 52f * s, 32f, true)
+val sgn = if (Math.abs(ny) > 0.35f) (if (ny < 0f) 1f else -1f) else (if (nx > 0f) 1f else -1f)
+ctrBg(c, cv[3] + " = ?", mx + sgn * nx * 58f * s, my + sgn * ny * 58f * s, 32f, true)
 }
+}
+private fun ctrBg(c: Canvas, t: String, x: Float, y: Float, size: Float, bold: Boolean = false) {
+tp.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+tp.textSize = size * s
+val hw = tp.measureText(t) / 2f + 6f * s
+val hh = tp.textSize * 0.7f
+val bg = Paint()
+bg.color = Color.argb(235, 253, 253, 248)
+c.drawRect(x - hw, y - hh, x + hw, y + hh, bg)
+ctr(c, t, x, y, size, bold)
 }
 fun render(): Bitmap {
 val b = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
