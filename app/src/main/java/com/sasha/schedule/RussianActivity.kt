@@ -307,15 +307,92 @@ class RussianActivity : Activity() {
         }
         val c = card()
         c.addView(label("Готовый текст", 13f, soft), lp())
-        c.addView(label(r.text, 18f, Color.WHITE, true), lp(6))
+        val resText = label(r.text, 18f, Color.WHITE, true)
+        c.addView(resText, lp(6))
         c.addView(label("Решено пропусков: " + r.solved + " из " + r.gaps, 12f, soft), lp(8))
-        c.addView(button("Скопировать", Color.argb(60, 255, 255, 255)) { copy(r.text) }, lp(10))
+        c.addView(button("Скопировать", Color.argb(60, 255, 255, 255)) { copy(resText.text.toString()) }, lp(10))
         resultBox.addView(c, lp())
         val n = card()
         n.addView(label("Объяснения", 14f, Color.WHITE, true), lp())
-        for (line in r.notes) n.addView(label("• " + line, 13f, Color.WHITE), lp(8))
-        n.addView(label("Мой словарь небольшой (около 300 слов). Если слова нет, он так и скажет — спроси ИИ.", 12f, soft), lp(10))
+        for (line in r.notes) n.addView(label("• " + line, 13f, Color.WHITE).apply { tag = line }, lp(8))
+        n.addView(label("Мой словарь небольшой (около 300 слов). Если слова нет, подберу по словарю телефона, а если и его нет — спроси ИИ.", 12f, soft), lp(10))
         resultBox.addView(n, lp(12))
+        if (r.unsolved.isNotEmpty()) solveBySpell(r.unsolved.distinct(), resText, n, token)
+    }
+
+    /** Для слов, которых нет в моём словаре: перебираем буквы и спрашиваем словарь проверки слов на телефоне. */
+    private fun solveBySpell(tokens: List<String>, resText: TextView, notes: LinearLayout, my: Int) {
+        val letters = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+        val gapRe = Regex("[…_]|\\.{2,}")
+        val cands = ArrayList<Triple<String, Int, String>>() // слово с пропуском, номер, вариант
+        for (tok in tokens) {
+            val ms = gapRe.findAll(tok).toList()
+            if (ms.size != 1) continue
+            val m = ms[0]
+            for (ch in letters) cands.add(Triple(tok, 0, tok.substring(0, m.range.first) + ch + tok.substring(m.range.last + 1)))
+        }
+        if (cands.isEmpty()) return
+        spellWords(cands.map { it.third.lowercase(Locale.ROOT) }) { ok ->
+            if (my != token || ok == null) return@spellWords
+            for (tok in tokens) {
+                val good = ArrayList<String>()
+                for ((i, c) in cands.withIndex()) if (c.first == tok && ok[i]) good.add(c.third)
+                if (good.isEmpty()) continue
+                val old = "«" + tok + "» — такого слова нет в моём словаре, спроси ИИ ниже"
+                val view = (0 until notes.childCount).map { notes.getChildAt(it) }.firstOrNull { it.tag == old } as? TextView
+                if (good.size == 1) {
+                    var w = good[0]
+                    if (tok[0].isUpperCase()) w = w.substring(0, 1).uppercase(Locale.ROOT) + w.substring(1)
+                    resText.text = resText.text.toString().replaceFirst(tok, w)
+                    view?.text = "• «" + tok + "» → «" + w + "»: подобрал по словарю телефона. Правило (проверочное слово) подумай сам или спроси ИИ"
+                } else {
+                    view?.text = "• «" + tok + "» — по словарю телефона подходят: " + good.joinToString(", ") + ". Выбери по смыслу"
+                }
+            }
+        }
+    }
+
+    private fun spellWords(words: List<String>, done: (BooleanArray?) -> Unit) {
+        try {
+            val tsm = getSystemService(Context.TEXT_SERVICES_MANAGER_SERVICE) as TextServicesManager
+            var finished = false
+            var ref: SpellCheckerSession? = null
+            val session = tsm.newSpellCheckerSession(null, Locale("ru"), object : SpellCheckerSession.SpellCheckerSessionListener {
+                override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) {
+                    if (finished) return
+                    finished = true
+                    var any = false
+                    val ok = BooleanArray(words.size)
+                    if (results != null) {
+                        for (i in 0 until minOf(results.size, words.size)) {
+                            val a = results[i].suggestionsAttributes
+                            if (a != 0) any = true
+                            ok[i] = (a and SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY) != 0
+                        }
+                    }
+                    runOnUiThread {
+                        try { ref?.close() } catch (e: Throwable) {}
+                        done(if (any) ok else null)
+                    }
+                }
+                override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {}
+            }, false)
+            ref = session
+            if (session == null) {
+                done(null)
+                return
+            }
+            session.getSuggestions(Array(words.size) { TextInfo(words[it]) }, 1)
+            handler.postDelayed({
+                if (!finished) {
+                    finished = true
+                    try { session.close() } catch (e: Throwable) {}
+                    done(null)
+                }
+            }, 6000)
+        } catch (e: Throwable) {
+            done(null)
+        }
     }
 
     private fun copy(text: String) {
