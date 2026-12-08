@@ -54,6 +54,8 @@ public final class Rus {
 
     private static final Set<String> CONJ = set("что", "чтобы", "чтоб", "если", "когда", "хотя", "зато", "будто", "словно", "потому",
         "который", "которая", "которое", "которые", "которого", "которой", "которому", "которым", "которых", "которую", "которыми", "которым");
+    private static final Set<String> QW = set("как", "где", "куда", "откуда", "когда", "почему", "зачем", "кто", "какой", "какая", "какое",
+        "какие", "сколько", "чей", "чья", "чьё", "разве", "неужели", "отчего");
     private static final Set<String> CONTRAST = set("но", "а");
 
     private static final Set<String> INTRO = set("конечно", "например", "наверное", "пожалуй", "безусловно", "разумеется", "кстати",
@@ -322,6 +324,7 @@ public final class Rus {
         public List<String> notes = new ArrayList<>();
         public int gaps = 0;
         public int solved = 0;
+        public List<String> unsolved = new ArrayList<>(); // слова с пропуском, которые не решены словарём
     }
 
     private static final String SLOV =
@@ -344,7 +347,7 @@ public final class Rus {
         {"глаза", "глаз"}, {"дома", "дом"}, {"города", "город"}, {"леса", "лес"}, {"моря", "море"}, {"поля", "поле"}, {"слова", "слово"},
         {"сады", "сад"}, {"дубы", "дуб"}, {"лесной", "лес"}, {"садовый", "сад"}, {"водяной", "вода"}, {"столы", "стол"}, {"снега", "снег"},
         {"хлеба", "хлеб"}, {"школа", "школьный"}, {"берега", "берег"}, {"вечера", "вечер"}, {"учителя", "учитель"}, {"холодный", "холод"},
-        {"листья", "лист"}, {"окно", "окна"}, {"тропа", "тропы"}, {"плечо", "плечи"}, {"письмо", "письма"}, {"пятно", "пятна"}, {"крыло", "крылья"}, {"зубы", "зуб"}, {"мосты", "мост"}, {"птицы", "птица"}, {"девочки", "девочка"}, {"грибы", "гриб"}, {"цветы", "цветок"}
+        {"зовут", "зов"}, {"листья", "лист"}, {"окно", "окна"}, {"тропа", "тропы"}, {"плечо", "плечи"}, {"письмо", "письма"}, {"пятно", "пятна"}, {"крыло", "крылья"}, {"зубы", "зуб"}, {"мосты", "мост"}, {"птицы", "птица"}, {"девочки", "девочка"}, {"грибы", "гриб"}, {"цветы", "цветок"}
     };
 
     private static final String[][] RULES = {
@@ -421,8 +424,22 @@ public final class Rus {
             }
             boolean conjNext = !nextW.isEmpty() && (CONJ.contains(ln) || CONTRAST.contains(ln));
             if (endOfText) {
-                decision = ".";
-                why = "в конце предложения ставится точка (если это вопрос или восклицание — «?» или «!»)";
+                int cut = Math.max(Math.max(before.lastIndexOf('.'), before.lastIndexOf('!')), before.lastIndexOf('?'));
+                String sentence = before.substring(cut + 1);
+                String firstW = "", lastW = "";
+                Matcher qw = WORD.matcher(sentence);
+                while (qw.find()) {
+                    if (firstW.isEmpty()) firstW = low(qw.group());
+                    lastW = low(qw.group());
+                }
+                boolean isQ = QW.contains(firstW) || QW.contains(lastW) || (" " + low(sentence) + " ").contains(" ли ");
+                if (isQ) {
+                    decision = "?";
+                    why = "это вопрос (есть вопросительное слово) — в конце ставится «?»";
+                } else {
+                    decision = ".";
+                    why = "в конце предложения ставится точка (если это вопрос или восклицание — «?» или «!»)";
+                }
             } else if (sentStartPrev && INTRO.contains(lp)) {
                 decision = ",";
                 why = "«" + prevW + "» — вводное слово, его выделяют запятой";
@@ -506,6 +523,7 @@ public final class Rus {
             String solved = solveToken(cs);
             if (solved == null) {
                 out.append(tok);
+                res.unsolved.add(tok);
                 lnotes.add("«" + tok + "» — такого слова нет в моём словаре, спроси ИИ ниже");
             } else if (solved.startsWith("?")) {
                 out.append(tok);
