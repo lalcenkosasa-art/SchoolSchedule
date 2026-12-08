@@ -1,4 +1,4 @@
-TESTpackage com.sasha.schedule;
+package com.sasha.schedule;
 
 import java.util.ArrayList;
 import java.util.Arrays;
