@@ -11,8 +11,8 @@ android {
         applicationId = "com.sasha.schedule"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // Ключ подписи берётся из переменных окружения (в GitHub — из Secrets), в код он не попадает
